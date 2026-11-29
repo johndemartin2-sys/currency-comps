@@ -1,12 +1,27 @@
 // ==UserScript==
-// @name         Currency Comp Harvester Heritage v9.8.3
+// @name         Currency Comp Harvester Heritage v9.8.4
 // @namespace    jdmstrategy.currency-comps
-// @version      9.8.3
+// @version      9.8.4
 // @description  Coin-harvester engine (sweep + top up + self-pagination) with v8 currency extraction -> ingest_heritage_lot via ingest-proxy
 // @match        https://currency.ha.com/c/search/results.zx*
 // @run-at       document-idle
 // @grant        none
 // ==/UserScript==
+// v9.8.4 (2026-11-29): PAGE RETRY + ABANDONED-SLICE GAPS. Until now one
+//   transient 'page did not advance' (Heritage re-serving an earlier page) or
+//   one page whose rows never rendered made a SWEEP jump to the next slice,
+//   silently dropping the rest of that year and logging no gap. That is how
+//   Confederate 2012-2020 were skipped on 2026-11-10 and 2016/2015 were cut
+//   short on 2026-11-29. Now, in both sweep and top-up:
+//     * the same page is re-requested up to PAGE_RETRY_MAX (3) times, paced
+//       by the normal delay, before anything else happens;
+//     * a verification page ('Verification Required') pauses the run with the
+//       HERITAGE CHECK message in sweep mode too, instead of skipping slices;
+//     * if the retries run out, a sweep records
+//       'GAP <slice>: abandoned at page N (<reason>)' on the panel and only
+//       then moves to the next slice; a top-up finishes as before.
+//   The retry counter (st.retry) is persisted and reset on every good page
+//   and on every slice change. No extraction, payload or RPC change.
 // v9.8.3 (2026-08-27): COLONIAL TYPING FROM THE URL ROOT + category crumbs.
 //   Lot URLs are /itm/<root>/<seg2>/<slug>/a/<auction>-<lot>.s. For type
 //   notes <root> is the size bucket and <seg2> the type; for Colonial lots
@@ -289,7 +304,7 @@
 //   Runs side-by-side with v8.7.0: separate localStorage key, separate panel.
 (function () {
 'use strict';
-const VERSION = '9.8.3';
+const VERSION = '9.8.4';
 // ===================== CONFIG =====================
 const SUPABASE_REF = 'wqizwluccqqfkedpgvve';
 // v9.6.0: PRIVATE harvest key (hk_...). This is NOT the publishable
@@ -858,7 +873,7 @@ function findRows() {
     function ownsRun(){ return !st.owner || st.owner === TAB_ID; }
     function claimRun(){ st.owner = TAB_ID; }
     function FRESH(){ return { mode:'idle', running:false, i:0, slices:[], cutoff:'', expect:0, owner:null,
-      ps:PER_PAGE_DEFAULT, delay:PAGE_DELAY_S, sliceOldest:null, sliceHitCap:false, gaps:[], msg:'', errs:[], plan:null,
+      ps:PER_PAGE_DEFAULT, delay:PAGE_DELAY_S, sliceOldest:null, sliceHitCap:false, gaps:[], msg:'', errs:[], plan:null, retry:0,
       stats:{pages:0,seen:0,new:0,upd:0,rej:0,skip:0,err:0} }; }
     let st = load();
     function load(){ try { const o = Object.assign(FRESH(), JSON.parse(localStorage.getItem(LS_KEY)));
@@ -1061,8 +1076,23 @@ function findRows() {
         location.href = url;
       }, waitMs);
     }
+    // v9.8.4: re-request the page we expected before giving up on it.
+    const PAGE_RETRY_MAX = 3;
+    function isVerificationPage(){ try { return /Verification Required/i.test((document.body && document.body.innerText || '').slice(0, 4000)); } catch(e){ return false; } }
+    function retryPage(target, why){
+      if ((st.retry || 0) >= PAGE_RETRY_MAX) return false;
+      st.retry = (st.retry || 0) + 1; st.expect = target; save();
+      goTo(withPage(target), 'retry ' + st.retry + '/' + PAGE_RETRY_MAX + ' of page ' + target + ' (' + why + ')');
+      return true;
+    }
+    function abandonSlice(page, why){
+      const g = 'GAP ' + sliceLabel() + ': abandoned at page ' + page + ' (' + why + ' after ' + PAGE_RETRY_MAX + ' retries)';
+      if (st.gaps.indexOf(g) === -1) st.gaps.push(g);
+      save();
+    }
     function nextSlice(reason){
       closeSlice();
+      st.retry = 0;
       st.i++;
       if (st.i >= st.slices.length) return finish('sweep finished all ' + st.slices.length + ' slices' +
         (st.gaps.length ? ' - ' + st.gaps.length + ' GAPS, see panel' : ''));
@@ -1085,6 +1115,14 @@ function findRows() {
       const got = await waitForRows();
       const page = curPage();
       if (st.expect && page < st.expect){
+        // v9.8.4: a verification page pauses; otherwise retry the expected page first
+        if (isVerificationPage()){
+          st.running = false;
+          st.msg = 'HERITAGE CHECK? verification page instead of page ' + st.expect + ' - pass it in this tab, then press Resume.';
+          save(); paint(); return;
+        }
+        if (retryPage(st.expect, 'page did not advance')) return;
+        if (st.mode === 'sweep') abandonSlice(st.expect, 'page did not advance');
         return st.mode === 'sweep'
           ? nextSlice('page did not advance (' + page + ' < ' + st.expect + ') - likely result cap')
           : finish('page did not advance (' + page + ' < ' + st.expect + ')');
@@ -1106,7 +1144,17 @@ function findRows() {
         return finish('prices hidden - sign in to Heritage again');
       if (!r.seen){
         if (!got){
-          if (st.mode === 'sweep') return nextSlice('rows never rendered on page ' + page);
+          // v9.8.4: in a sweep, pause on a verification page, else retry, else log a gap
+          if (st.mode === 'sweep'){
+            if (isVerificationPage()){
+              st.running = false;
+              st.msg = 'HERITAGE CHECK? rows never rendered on page ' + page + ' - pass any verification in this tab, then press Resume.';
+              save(); paint(); return;
+            }
+            if (page > 1 && retryPage(page, 'rows never rendered')) return;
+            if (page > 1) abandonSlice(page, 'rows never rendered');
+            return nextSlice('rows never rendered on page ' + page);
+          }
           // v9.7.4: a challenge/interstitial renders no rows - pause, don't finish
           st.running = false;
           st.msg = 'HERITAGE CHECK? rows never rendered on page ' + page + ' - pass any verification in this tab, then press Resume.';
@@ -1149,6 +1197,7 @@ function findRows() {
       }
       if (!hasNext && r.seen < pageSize())
         return st.mode === 'sweep' ? nextSlice('slice complete') : finish('last page');
+      st.retry = 0;                                   // v9.8.4: a good page clears the retry count
       st.expect = page + 1; save();
       goTo(withPage(page + 1), 'page ' + (page + 1));
     }
