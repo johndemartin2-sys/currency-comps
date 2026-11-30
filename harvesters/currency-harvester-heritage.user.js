@@ -1,12 +1,18 @@
 // ==UserScript==
-// @name         Currency Comp Harvester Heritage v9.8.4
+// @name         Currency Comp Harvester Heritage v9.8.5
 // @namespace    jdmstrategy.currency-comps
-// @version      9.8.4
+// @version      9.8.5
 // @description  Coin-harvester engine (sweep + top up + self-pagination) with v8 currency extraction -> ingest_heritage_lot via ingest-proxy
 // @match        https://currency.ha.com/c/search/results.zx*
 // @run-at       document-idle
 // @grant        none
 // ==/UserScript==
+// v9.8.5 (2026-11-29): VERIFICATION PAGE DETECTED BY ITS FRAME. Heritage's
+//   'Verification Required' page (seen live 2026-11-29 18:55 ET) carries its
+//   text inside a cross-site frame from captcha-delivery.com, so the page's own
+//   text is empty and v9.8.4's text test missed it. isVerificationPage() now
+//   looks for that frame first (src on captcha-delivery.com, or a title that
+//   says CAPTCHA) and keeps the text test as a fallback.
 // v9.8.4 (2026-11-29): PAGE RETRY + ABANDONED-SLICE GAPS. Until now one
 //   transient 'page did not advance' (Heritage re-serving an earlier page) or
 //   one page whose rows never rendered made a SWEEP jump to the next slice,
@@ -304,7 +310,7 @@
 //   Runs side-by-side with v8.7.0: separate localStorage key, separate panel.
 (function () {
 'use strict';
-const VERSION = '9.8.4';
+const VERSION = '9.8.5';
 // ===================== CONFIG =====================
 const SUPABASE_REF = 'wqizwluccqqfkedpgvve';
 // v9.6.0: PRIVATE harvest key (hk_...). This is NOT the publishable
@@ -1078,7 +1084,10 @@ function findRows() {
     }
     // v9.8.4: re-request the page we expected before giving up on it.
     const PAGE_RETRY_MAX = 3;
-    function isVerificationPage(){ try { return /Verification Required/i.test((document.body && document.body.innerText || '').slice(0, 4000)); } catch(e){ return false; } }
+    function isVerificationPage(){ try {
+      if (document.querySelector('iframe[src*="captcha-delivery.com"], iframe[title*="CAPTCHA" i]')) return true;   // v9.8.5
+      return /Verification Required/i.test((document.body && document.body.innerText || '').slice(0, 4000));
+    } catch(e){ return false; } }
     function retryPage(target, why){
       if ((st.retry || 0) >= PAGE_RETRY_MAX) return false;
       st.retry = (st.retry || 0) + 1; st.expect = target; save();
