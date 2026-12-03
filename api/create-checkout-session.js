@@ -77,6 +77,41 @@ const PRODUCTS = {
   },
 };
 
+// Free-day offer: a person who used the 24-hour email-link trial gets a fixed
+// amount off the first year of the Currency annual plan, during the trial and
+// for 24 hours after it ends. Off unless trial_codes.annual_offer_on is true
+// and the Stripe coupon exists. The window is checked here, server-side.
+// Never throws: if anything is missing, checkout proceeds at the normal price.
+const TRIAL_ANNUAL_COUPON = process.env.STRIPE_COUPON_TRIAL_ANNUAL || "cc-freeday-annual-41";
+async function trialAnnualOfferApplies(userId) {
+  if (!userId) return false;
+  try {
+    const sb = getSupabase();
+    if (!sb) return false;
+    const { data, error } = await sb
+      .from("trial_redemptions")
+      .select("expires_at, code")
+      .eq("user_id", userId)
+      .order("started_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error || !data || !data.expires_at) return false;
+    const offerUntil = new Date(data.expires_at).getTime() + 24 * 60 * 60 * 1000;
+    if (Date.now() >= offerUntil) return false;
+    const { data: codeRow, error: codeErr } = await sb
+      .from("trial_codes")
+      .select("annual_offer_on")
+      .eq("code", data.code)
+      .maybeSingle();
+    if (codeErr || !codeRow || !codeRow.annual_offer_on) return false;
+    const coupon = await stripe.coupons.retrieve(TRIAL_ANNUAL_COUPON);
+    return !!(coupon && coupon.valid);
+  } catch (err) {
+    console.error("trialAnnualOfferApplies failed (checkout continues at full price):", err.message || err);
+    return false;
+  }
+}
+
 module.exports = async (req, res) => {
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
@@ -146,9 +181,15 @@ module.exports = async (req, res) => {
       return res.status(500).json({ error: "Missing price config: " + priceEnvName });
     }
 
+    // Stripe accepts either a server-applied discount or the promo-code box, never both.
+    const trialOffer =
+      plan === "annual" && product === "currency" && (await trialAnnualOfferApplies(userId));
+
     const session = await stripe.checkout.sessions.create({
       mode: "subscription",
-      allow_promotion_codes: true,
+      ...(trialOffer
+        ? { discounts: [{ coupon: TRIAL_ANNUAL_COUPON }] }
+        : { allow_promotion_codes: true }),
       ...customerParam,
       ...(userId ? { client_reference_id: userId } : {}),
       line_items: [{ price: selectedPrice, quantity: 1 }],
