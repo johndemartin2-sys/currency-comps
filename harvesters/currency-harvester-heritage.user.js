@@ -1,12 +1,25 @@
 // ==UserScript==
-// @name         Currency Comp Harvester Heritage v9.8.5
+// @name         Currency Comp Harvester Heritage v9.8.6
 // @namespace    jdmstrategy.currency-comps
-// @version      9.8.5
+// @version      9.8.6
 // @description  Coin-harvester engine (sweep + top up + self-pagination) with v8 currency extraction -> ingest_heritage_lot via ingest-proxy
 // @match        https://currency.ha.com/c/search/results.zx*
 // @run-at       document-idle
 // @grant        none
 // ==/UserScript==
+// v9.8.6 (2026-12-07): SIGNED-OUT PAGES PAUSE THE RUN. On 2026-12-01 Heritage
+//   signed the session out mid-sweep. Signed-out archive pages show
+//   'Sold For: $XXX.XX  Sign in to view price'; the old test only treated a
+//   price cell as 'sign-in required' when it held no '$' at all, so every lot
+//   was rejected as price_null and the sweep walked on through the rest of
+//   2007 and into 2006 saving nothing. Now:
+//     * a price cell that asks for sign-in and holds no '$' followed by a
+//       digit counts as sign-in required, and so does a row with no price
+//       whose text says 'Sign in to view price';
+//     * when every row on a page is sign-in required, the run PAUSES on that
+//       page with 'HERITAGE SIGN-IN NEEDED' (it used to finish the run and
+//       drop its place); after signing in, Resume re-reads the same page.
+//   No payload or RPC change.
 // v9.8.5 (2026-11-29): VERIFICATION PAGE DETECTED BY ITS FRAME. Heritage's
 //   'Verification Required' page (seen live 2026-11-29 18:55 ET) carries its
 //   text inside a cross-site frame from captcha-delivery.com, so the page's own
@@ -310,7 +323,7 @@
 //   Runs side-by-side with v8.7.0: separate localStorage key, separate panel.
 (function () {
 'use strict';
-const VERSION = '9.8.5';
+const VERSION = '9.8.6';
 // ===================== CONFIG =====================
 const SUPABASE_REF = 'wqizwluccqqfkedpgvve';
 // v9.6.0: PRIVATE harvest key (hk_...). This is NOT the publishable
@@ -781,13 +794,18 @@ function parseRow(li) {
     priceSrc = clean(valEl?.textContent);
   }
   if (priceSrc) {
-    if (/Sign-?in|Sign In|Join|Log ?in to view/i.test(priceSrc) && !/\$/.test(priceSrc)) {
+    if (/Sign-?in|Sign In|Join|Log ?in to view/i.test(priceSrc) && !/\$\s*\d/.test(priceSrc)) {   // v9.8.6: '$XXX.XX' is not a price
       reasons.push('price_login_required');
       price_login = true;
     } else {
       const pp = priceSrc.match(PRICE_RE);
       if (pp) price_realized = parseFloat(pp[1].replace(/,/g,''));
     }
+  }
+  // v9.8.6: no price read, but the row itself asks for sign-in
+  if (price_realized == null && !price_login && /Sign[- ]?in to view price/i.test(li.textContent || '')) {
+    reasons.push('price_login_required');
+    price_login = true;
   }
   const denomination = parseDenomination(title);
   if (!sold_on) reasons.push('sold_on_null');
@@ -1149,8 +1167,12 @@ function findRows() {
       tally(r); save(); paint();
       if (r.breaker)
         return finish('STOPPED - circuit breaker or key rejection. See error panel before resuming.');
-      if (r.seen && r.noPrice === r.seen)
-        return finish('prices hidden - sign in to Heritage again');
+      if (r.seen && r.noPrice === r.seen){
+        // v9.8.6: pause on this page instead of finishing, so the place is kept
+        st.running = false; st.expect = page;
+        st.msg = 'HERITAGE SIGN-IN NEEDED - prices hidden on page ' + page + '. Sign in to Heritage in this tab, then press Resume.';
+        save(); paint(); return;
+      }
       if (!r.seen){
         if (!got){
           // v9.8.4: in a sweep, pause on a verification page, else retry, else log a gap
