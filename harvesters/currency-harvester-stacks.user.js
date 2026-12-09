@@ -1,7 +1,7 @@
 // ==UserScript==
-// @name         Currency Comp Harvester — Stack's Bowers v9.7.4
+// @name         Currency Comp Harvester — Stack's Bowers v9.7.5
 // @namespace    jdmstrategy.comp.tool
-// @version      9.7.4
+// @version      9.7.5
 // @description  Family-engine harvester for Stack's Bowers Archive -> ingest_stacks_bowers_lot via ingest-proxy. API-direct + DOM modes. Shares its series/Friedberg parser byte-for-byte with the Heritage harvester.
 // @match        https://archive.stacksbowers.com/*
 // @grant        GM_xmlhttpRequest
@@ -10,6 +10,19 @@
 // @connect      auctions.stacksbowers.com
 // @run-at       document-start
 // ==/UserScript==
+// v9.7.5 (2026-12-09): NATIONALS WERE BEING TYPED 'other'.
+//   classifyType() only returned national_bank_note when the title said
+//   "National Bank Note" or "National Currency". Stack's National titles
+//   almost never do. In the live table 15,455 Stack's lots carrying a charter
+//   number were typed 'other' against 3,342 typed national (18 since 2020).
+//   Two rules added: (1) a charter NUMBER in the title or the word
+//   "Nationals" -> national_bank_note, checked right after the explicit
+//   national rule; (2) a National-range Friedberg number (380-663,
+//   1800-1804) -> national_bank_note, checked only after every explicit type
+//   word. The classify self-test's two cases that EXPECTED 'other' for
+//   Nationals now expect national_bank_note; six cases added, including an
+//   obsolete "Charter Oak Bank" that must stay obsolete.
+//   Nothing else changed: engine, API capture, pager, panel, post pool.
 // v9.7.4 (2026-11-10): API DATE FORMAT. /Home/getSearch now returns
 //   AuctionEndDate as "YYYY-MM-DD HH:MM:SS" (e.g. "2013-01-29 15:00:00");
 //   apiParseDate only read "Month D, YYYY", so every API record went out
@@ -202,7 +215,7 @@
   const RPC_ENDPOINT  = SUPABASE_URL + '/functions/v1/ingest-proxy/ingest_stacks_bowers_lot';
   const SOURCE        = 'stacks_bowers';
   const EXTRACTOR_VERSION = 'v8';    // RPC contract: must stay 'v8'
-  const VERSION       = '9.7.4';
+  const VERSION       = '9.7.5';
   const LS_KEY        = 'sbh9';
   const CONCURRENCY   = 8;           // parallel upsert workers
   const RETRY_ONCE    = true;        // single retry per lot on transient failure
@@ -357,6 +370,12 @@
     const hasFr = /\bfr\.?\s*\d/.test(t) || /\bfriedberg\b/.test(t);
     const hasCharter = /\bcharter\b|\bch\.?\s*#/.test(t);
     if (/\bnational bank notes?\b|\bnational currency\b/.test(t)) return 'national_bank_note';
+    // v9.7.5: Stack's National titles rarely say "National Bank Note" - they read
+    // "Buffalo, Wyoming. $10 1929 Ty. 1. Fr. 1801-1. First NB. Charter #3299."
+    // A charter NUMBER ("Charter #3299", "Ch. #64") or the word "Nationals" is
+    // decisive. Measured on 2015+ Stack's lots: fires on 13,055 of 13,217 lots
+    // already typed national, and on 2,101 lots typed 'other'.
+    if (/\bcharter\s*#\s*\d|\bch\.?\s*#\s*\d/.test(t) || /\bnationals\b/.test(t)) return 'national_bank_note';
     if (/\bsilver certificates?\b/.test(t)) return 'silver_certificate';
     if (/\bgold certificates?\b/.test(t)) return 'gold_certificate';
     // v9.5.1: Star/Mule/Replacement between the type and "Note" must not break the match
@@ -379,6 +398,13 @@
     if (/\bobsoletes?\b|\bobsolete (?:notes?|currency|scrip)\b|\bdepression scrip\b|\bscrip\b|\bchits?\b|\bbroken bank\b/.test(t)) return 'obsolete';
     if (/\bfractional\b|\b(?:first|second|third|fourth|fifth)\s+issue\b|\bpostage currency\b/.test(t)) return 'fractional';
     if (/\bconfederate\b|\bcsa\b/.test(t) || /^\s*t-\d{1,3}\./.test(t)) return 'confederate';
+    // v9.7.5: a National-range Friedberg number with no type words in the title
+    // ("Lynn, Massachusetts. $5 1882 Brown Back. Fr. 467. The National City Bank.")
+    // Fr. 380-663 = large-size Nationals, Fr. 1800-1804 = 1929 small-size.
+    // Runs AFTER every explicit type word above, so it can only rescue a lot
+    // that would otherwise fall to large_size / small_size / other.
+    { const fm = t.match(/\bfr\.?\s*(\d{3,4})/); const fn = fm ? parseInt(fm[1], 10) : 0;
+      if ((fn >= 380 && fn <= 663) || (fn >= 1800 && fn <= 1804)) return 'national_bank_note'; }
     if (/\blarge size\b/.test(t)) return 'large_size';
     if (/\bsmall size\b/.test(t)) return 'small_size';
     // v9.5.1: pre-1900 private/state issues are obsolete currency. Requires an
@@ -432,13 +458,19 @@
       ['Fr. 2018-E* $10 1969 Federal Reserve Star Note. PMG Superb Gem Unc 67', 'federal_reserve_note'],
       ['Fr. 1880-B*. 1929 $50 Federal Reserve Bank Star Note. New York.',        'federal_reserve_bank_note'],
       ['Large Size. Fr. 136. 1880 $20 Legal Tender. PCGS Extremely Fine 45.',    'legal_tender'],
-      ['Dayton, Ohio. $10 1882. Fr. 484. The Merchants NB. Charter #1788.',      'other'],
+      ['Dayton, Ohio. $10 1882. Fr. 484. The Merchants NB. Charter #1788.',      'national_bank_note'],
+      ['Buffalo, Wyoming. $10 1929 Ty. 1. Fr. 1801-1. First NB. Charter #3299. PCGS Banknote Very Fine 25.', 'national_bank_note'],
+      ['Lot of (3) Connecticut, Washington DC & Maine Nationals. $10 & $20 1902-29.', 'national_bank_note'],
+      ['Milwaukee, Wisconsin. $20 1902 Plain Back. Fr. 661. First Wisconsin NB. Ch. #64. PMG Very Fine 25.', 'national_bank_note'],
+      ['Hartford, Connecticut. Charter Oak Bank. 1853 $5. Very Fine.',            'obsolete'],
+      ['Fr. 1860-A. 1929 $10 Federal Reserve Bank Note. Boston. PMG 64.',         'federal_reserve_bank_note'],
+      ['Fr. 2300. 1935A $1 Hawaii Emergency Note. PMG Choice Uncirculated 64.',   'other'],
       ['St. Peter, Minnesota. The People\'s Bank. 18xx. $2. Extremely Fine.',    'obsolete'],
       ['Austin, Texas. Republic of Texas. 1840 $10. Very Fine.',                 'obsolete'],
       ['T-21. 1861. $20. Very Fine. Tears.',                                     'confederate'],
       ['Lot of (2). Fr. 1242 10 Cents. First Issue. PMG About Uncirculated 53.', 'fractional'],
       ['Colony of Connecticut. June 7, 1776. 1 Shilling.',                       'colonial_continental'],
-      ['Lynn, Massachusetts. $5 1882 Brown Back. Fr. 467. The National City Bank.', 'other']
+      ['Lynn, Massachusetts. $5 1882 Brown Back. Fr. 467. The National City Bank.', 'national_bank_note']
     ];
     let fails = 0;
     cases.forEach(function (c) {
