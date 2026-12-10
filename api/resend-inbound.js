@@ -9,7 +9,10 @@
 //
 // All secrets come from Vercel environment variables:
 //   RESEND_API_KEY         Resend key that can read received mail and send
-//   RESEND_WEBHOOK_SECRET  signing secret of the Resend webhook (whsec_...)
+//   RESEND_WEBHOOK_SECRET  optional; signing secret of the Resend webhook.
+//                          When absent, the function looks it up in Resend
+//                          (the webhook whose address ends in this file's
+//                          path) and remembers it while the function is warm.
 //   REPLY_FORWARD_TO       optional; defaults to the address below
 //   REPLY_FORWARD_FROM     optional; defaults to the address below
 
@@ -17,6 +20,26 @@ const { Resend } = require("resend");
 
 const DEFAULT_TO = "john.demartin@jdmstrategy.com";
 const DEFAULT_FROM = "Currency Comps Replies <info@currencycomps.com>";
+
+const ENDPOINT_PATH = "/api/resend-inbound";
+let cachedSecret = null;
+
+// Signing secret: from the environment if set, otherwise read from Resend.
+async function getSigningSecret(resend) {
+  if (process.env.RESEND_WEBHOOK_SECRET) return process.env.RESEND_WEBHOOK_SECRET;
+  if (cachedSecret) return cachedSecret;
+  const list = await resend.webhooks.list();
+  const hooks = (list && list.data && list.data.data) || [];
+  const hook = hooks.find(
+    (h) =>
+      h.status !== "disabled" &&
+      String(h.endpoint || "").split("?")[0].replace(/\/+$/, "").endsWith(ENDPOINT_PATH)
+  );
+  if (!hook) return null;
+  const detail = await resend.webhooks.get(hook.id);
+  cachedSecret = (detail && detail.data && detail.data.signing_secret) || null;
+  return cachedSecret;
+}
 
 function readRawBody(req) {
   return new Promise((resolve, reject) => {
@@ -90,14 +113,23 @@ async function handler(req, res) {
   }
 
   const apiKey = process.env.RESEND_API_KEY;
-  const webhookSecret = process.env.RESEND_WEBHOOK_SECRET;
-  if (!apiKey || !webhookSecret) {
+  if (!apiKey) {
     return res.status(500).json({ error: "Reply forwarding is not configured" });
   }
   const forwardTo = process.env.REPLY_FORWARD_TO || DEFAULT_TO;
   const forwardFrom = process.env.REPLY_FORWARD_FROM || DEFAULT_FROM;
 
   const resend = new Resend(apiKey);
+
+  let webhookSecret = null;
+  try {
+    webhookSecret = await getSigningSecret(resend);
+  } catch (err) {
+    console.error("resend-inbound: could not read the signing secret", err);
+  }
+  if (!webhookSecret) {
+    return res.status(500).json({ error: "Reply forwarding is not configured" });
+  }
 
   // 1) Verify the event came from Resend.
   let event;
@@ -153,3 +185,4 @@ module.exports = handler;
 module.exports.config = { api: { bodyParser: false } };
 module.exports.buildForward = buildForward;
 module.exports.bareAddress = bareAddress;
+module.exports._resetSecretCache = () => { cachedSecret = null; };
