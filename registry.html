@@ -69,6 +69,21 @@ label{display:block;font-size:12px;color:var(--text2);font-weight:600;margin-top
 .empty{text-align:center;color:var(--muted);padding:30px 10px}
 .kv{display:grid;grid-template-columns:130px 1fr;gap:6px 10px;font-size:14px;margin-top:8px}
 .kv b{color:var(--muted);font-weight:500}
+.shelf{margin:6px 0 18px}.shelf h3{font-size:15px;font-weight:700;margin-bottom:8px}
+.srow{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch}
+.srow .tile{flex:0 0 156px;scroll-snap-align:start}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.tile{background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden;cursor:pointer;display:flex;flex-direction:column}
+.tile:hover{border-color:var(--gold-dim)}
+.tile .ph{aspect-ratio:2.35/1;background:var(--surface3);display:flex;align-items:center;justify-content:center;overflow:hidden}
+.tile .ph img{width:100%;height:100%;object-fit:cover;display:block}
+.tile .ph b{font-family:var(--font-display);font-size:26px;color:var(--gold)}
+.tile .tt{padding:8px 10px 10px;font-size:13px;font-weight:600;line-height:1.3}
+.tile .tm{padding:0 10px 10px;font-size:12px;color:var(--muted);margin-top:-6px}
+.thumb{width:72px;flex:none;aspect-ratio:2.35/1;border-radius:6px;overflow:hidden;background:var(--surface3);display:flex;align-items:center;justify-content:center}
+.thumb img{width:100%;height:100%;object-fit:cover}.thumb b{font-size:13px;color:var(--gold)}
+.credit{font-size:11px;color:var(--muted);margin-top:22px;text-align:center}
+.crumbs{font-size:13px;margin:4px 0 12px}.crumbs a{color:var(--gold);cursor:pointer}
 @media(max-width:520px){.brand span{display:none}.brand h1{font-size:19px}.hdr{padding:10px 14px}.ib{padding:6px 8px}}
 </style>
 </head>
@@ -132,7 +147,7 @@ async function doAuth(){
 async function signOut(){await sb.auth.signOut();S.user=null;S.cols=[];$('outBtn').classList.add('hide');S.authMode='in';renderAuth()}
 
 /* ---------- data ---------- */
-async function loadSets(){if(S.sets)return;var r=await sb.from('vault_sets').select('id,category,section,kind,name,sort').order('sort');if(r.error)throw r.error;S.sets=r.data.sort(function(a,b){return a.category<b.category?-1:a.category>b.category?1:a.sort-b.sort})}
+async function loadSets(){if(S.sets)return;var r=await sb.from('vault_sets').select('id,category,section,kind,name,sort').order('sort');if(r.error)throw r.error;var im=await sb.from('vault_images').select('key,file_name,hash2');S.imgs={};(im.data||[]).forEach(function(x){S.imgs[x.key]=x});S.sets=r.data.sort(function(a,b){return a.category<b.category?-1:a.category>b.category?1:a.sort-b.sort})}
 async function loadCols(){
   var r=await sb.from('vault_collections').select('id,name,set_id,created_at').order('created_at',{ascending:false});if(r.error)throw r.error;S.cols=r.data;
   var p=await sb.from('vault_set_progress').select('collection_id,slots_total,slots_filled');S.prog={};(p.data||[]).forEach(function(x){S.prog[x.collection_id]=x});
@@ -166,18 +181,49 @@ function renderHome(){
     S.cols.forEach(function(c){var st=c.set_id&&setById(c.set_id),p=S.prog[c.id],n=S.counts[c.id]||0;
       h+='<div class="card click" onclick="go(\'col\',\''+c.id+'\')"><div class="row"><div><div class="t">'+esc(c.name)+'</div><div class="m">'+(st?(st.name===c.name?'Registry set':esc(st.name)):'Own group')+' · '+n+' note'+(n===1?'':'s')+'</div></div>'+(p?'<div class="m">'+p.slots_filled+' / '+p.slots_total+'</div>':'')+'</div>'+(p?'<div class="bar"><i style="width:'+(p.slots_total?Math.round(100*p.slots_filled/p.slots_total):0)+'%"></i></div>':'')+'</div>'});
   }else{
-    h+='<h2>Registry sets</h2><div class="sub">232 checklists built from the Currency Comps catalog.</div><input class="in" id="sf" placeholder="Search sets, e.g. $5 or 1934" value="'+esc(S.setFilter)+'">';
-    h+='<div id="setlist"></div>';
+    h+='<h2>Registry sets</h2><div class="sub">'+S.sets.length+' checklists built from the Currency Comps catalog.</div><input class="in" id="sf" placeholder="Search sets, e.g. 1934D $10 or Lincoln" value="'+esc(S.setFilter)+'">';
+    h+='<div id="setlist" style="margin-top:14px"></div>';
   }
   app.innerHTML=h;
-  if(S.tab==='sets'){var lt;$('sf').addEventListener('input',function(){S.setFilter=this.value;drawSets();clearTimeout(lt);var q=this.value.trim();if(q.length>=2)lt=setTimeout(function(){vlog('set_search',{query:q,results:document.querySelectorAll('#setlist .card').length})},1500)});drawSets()}
+  if(S.tab==='sets'){var lt;$('sf').addEventListener('input',function(){S.setFilter=this.value;drawSets();clearTimeout(lt);var q=this.value.trim();if(q.length>=2)lt=setTimeout(function(){vlog('set_search',{query:q,results:document.querySelectorAll('#setlist .sitem').length})},1500)});drawSets()}
 }
+/* ---------- browse with photo cards ---------- */
+S.browse={cat:null,den:null};
+function denOf(name){var m=String(name).match(/\$[\d,]+|\d+ ?[Cc]ents?|\d+¢/);return m?m[0].replace(/,/g,''):null}
+function imgUrl(key){var x=S.imgs&&S.imgs[key];if(!x)return null;var e=encodeURIComponent(x.file_name.replace(/ /g,'_'));return 'https://upload.wikimedia.org/wikipedia/commons/thumb/'+x.hash2[0]+'/'+x.hash2+'/'+e+'/500px-'+e}
+function setImg(st){var d=denOf(st.name);return imgUrl(st.category+'|'+d)||imgUrl(st.category)}
+function ph(url,label){return url?'<img loading="lazy" alt="" src="'+url+'" onerror="this.replaceWith(Object.assign(document.createElement(\'b\'),{textContent:\''+esc(label||'')+'\'}))">':'<b>'+esc(label||'')+'</b>'}
+function tile(url,label,title,meta,onclick){return '<div class="tile" onclick="'+onclick+'"><div class="ph">'+ph(url,label)+'</div><div class="tt">'+esc(title)+'</div>'+(meta?'<div class="tm">'+esc(meta)+'</div>':'')+'</div>'}
+function setTile(st){return tile(setImg(st),denOf(st.name)||'★',st.name,st.kind,'startSet('+st.id+')')}
+function setRow(st){var u=setImg(st);return '<div class="card click sitem" onclick="startSet('+st.id+')"><div class="row" style="justify-content:flex-start;gap:12px"><div class="thumb">'+ph(u,denOf(st.name)||'★')+'</div><div style="flex:1"><div class="t">'+esc(st.name)+'</div><div class="m">'+esc(st.kind)+(st.section?' · '+esc(st.section):'')+'</div></div><div class="m">Start ›</div></div></div>'}
+function shelf(title,list){return list.length?'<div class="shelf"><h3>'+esc(title)+'</h3><div class="srow">'+list.map(setTile).join('')+'</div></div>':''}
+function pickNames(names){return names.map(function(n){return S.sets.find(function(s){return s.name===n})}).filter(Boolean)}
+function browseTo(cat,den){S.browse={cat:cat,den:den};drawSets();window.scrollTo(0,0)}
 function drawSets(){
-  var q=S.setFilter.toLowerCase().trim(),h='',last='';
-  S.sets.filter(function(s){return !q||(s.name+' '+s.category+' '+(s.section||'')).toLowerCase().indexOf(q)>=0}).forEach(function(s){
-    if(s.category!==last){h+='<div class="cat-h">'+esc(s.category)+'</div>';last=s.category}
-    h+='<div class="card click" onclick="startSet('+s.id+')"><div class="row"><div><div class="t">'+esc(s.name)+'</div><div class="m">'+esc(s.kind)+(s.section?' · '+esc(s.section):'')+'</div></div><div class="m">Start ›</div></div></div>'});
-  $('setlist').innerHTML=h||'<div class="empty">No sets match.</div>';
+  var q=S.setFilter.toLowerCase().trim(),h='';
+  if(q){
+    var words=q.split(/\s+/),list=S.sets.filter(function(s){var t=(s.name+' '+s.category+' '+(s.section||'')+' '+s.kind).toLowerCase();return words.every(function(w){return w[0]==='$'?new RegExp('\\'+w.replace(/[^$\d]/g,'')+'(?![\\d,])').test(t):t.indexOf(w)>=0})});
+    $('setlist').innerHTML=list.slice(0,150).map(setRow).join('')+(list.length>150?'<div class="m" style="text-align:center">Showing 150 of '+list.length+' — add a word to narrow it.</div>':'')||'<div class="empty">No sets match.</div>';return}
+  var b=S.browse,cats={};S.sets.forEach(function(s){(cats[s.category]=cats[s.category]||[]).push(s)});
+  if(!b.cat){
+    h+=shelf('Start with a run',pickNames(['1935 $1 Silver Certificate Series Set','$1 Silver Certificates, 1928 to 1928E','$5 Silver Certificates, 1934 to 1934D','$10 Silver Certificates, 1934 to 1934D','$10 Federal Reserve Notes, 1934 to 1934D','$20 Federal Reserve Notes, 1950 to 1950E','$1 Federal Reserve Notes, 1963 to 1963B','$2 Legal Tender Notes, 1928 to 1928G']));
+    h+=shelf('District sets, A to L',pickNames(['$10 Federal Reserve Note - 1934D Series Set','$5 Federal Reserve Note - 1934 Series Set','$20 Federal Reserve Note - 1934 Series Set','$1 Federal Reserve Note - 1963 Series Set','$20 Federal Reserve Note - 1950 Series Set','$5 Federal Reserve Note - 1928 Series Set']));
+    h+=shelf('Classic type sets',pickNames(['100 Greatest American Currency Notes, Type Set, by Bowers and Sundman','Large Size Silver Certificate Type Set, 1880-1923 Issue','Large Size Federal Reserve Notes Type Set, 1914 & 1918 Issue, Fr. 832 - Fr. 1133','Series of 1902 Type Set','Fractional Currency, Complete Type Set','Small Size Silver Certificate Denomination Type Set']));
+    h+=shelf('1935 $1 block sets',S.sets.filter(function(s){return s.kind==='Block set'}));
+    h+='<div class="cat-h">Browse all</div><div class="grid">'+Object.keys(cats).sort().map(function(c){return tile(imgUrl(c),c.replace(/^(Small|Large) Size /,''),c,cats[c].length+' sets','browseTo(\''+c.replace(/'/g,"\\'")+'\',null)')}).join('')+'</div>';
+  }else{
+    var list=cats[b.cat]||[],dens={};list.forEach(function(s){var d=denOf(s.name)||'Other';(dens[d]=dens[d]||[]).push(s)});
+    var dk=Object.keys(dens).sort(function(a,c){var x=parseFloat(a.replace(/[^\d.]/g,''))||1e9,y=parseFloat(c.replace(/[^\d.]/g,''))||1e9;return x-y});
+    h+='<div class="crumbs"><a onclick="browseTo(null,null)">All sets</a> › '+(b.den?'<a onclick="browseTo(\''+b.cat.replace(/'/g,"\\'")+'\',null)">'+esc(b.cat)+'</a> › '+esc(b.den):esc(b.cat))+'</div>';
+    if(!b.den&&dk.length>1){
+      h+='<div class="grid">'+dk.map(function(d){return tile(imgUrl(b.cat+'|'+d)||imgUrl(b.cat),d==='Other'?'★':d,d==='Other'?'Mixed denominations':d,dens[d].length+' sets','browseTo(\''+b.cat.replace(/'/g,"\\'")+'\',\''+d+'\')')}).join('')+'</div>';
+    }else{
+      var rows=b.den?dens[b.den]||[]:list,last='';
+      rows.forEach(function(st){var sec=st.section||st.kind;if(sec!==last){h+='<div class="cat-h">'+esc(sec)+'</div>';last=sec}h+=setRow(st)});
+    }
+  }
+  h+='<div class="credit">Note images: Smithsonian National Numismatic Collection, via Wikimedia Commons (public domain).</div>';
+  $('setlist').innerHTML=h;
 }
 function newCol(setId){
   var st=setId&&setById(setId);
