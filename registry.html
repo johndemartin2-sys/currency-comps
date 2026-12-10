@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>My Currency Vault</title>
+<meta name="description" content="Track your US paper money collection against registry set checklists.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,400;0,500;0,600;0,700&family=Playfair+Display:wght@700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{--bg:#0b0b0f;--surface:#141419;--surface2:#1a1a22;--surface3:#22222e;--border:#2a2a38;--border-hi:#3a3a4a;--gold:#c9a84c;--gold-dim:#8a7535;--gold-glow:#c9a84c22;--text:#e4e0d8;--text2:#b8b4ac;--muted:#706c64;--accent:#5ca0e8;--red:#d44;--green:#4a8;--font-body:'DM Sans',system-ui,sans-serif;--font-display:'Playfair Display',Georgia,serif}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--font-body);background:var(--bg);color:var(--text);min-height:100vh;-webkit-font-smoothing:antialiased;font-size:15px}
+body.light{--bg:#f5f2ec;--surface:#fff;--surface2:#f0ede5;--surface3:#e8e4dc;--border:#d5d0c5;--border-hi:#c0bbb0;--text:#1a1815;--text2:#4a4540;--muted:#8a857e;--gold-glow:#c9a84c11}
+button,input,select,textarea{font:inherit;color:inherit}
+.hdr{display:flex;align-items:center;justify-content:space-between;padding:12px 18px;border-bottom:1px solid var(--border);background:var(--surface);position:sticky;top:0;z-index:50}
+.brand{display:flex;align-items:baseline;gap:8px;cursor:pointer}
+.brand h1{font-family:var(--font-display);font-size:22px;font-weight:800;color:var(--gold);letter-spacing:.4px}
+.brand span{font-size:11px;color:var(--muted)}
+.hdr-r{display:flex;gap:8px;align-items:center}
+.ib{background:none;border:1px solid var(--border);border-radius:8px;padding:6px 10px;cursor:pointer;font-size:13px;color:var(--text2)}
+.ib:hover{border-color:var(--gold-dim)}
+.wrap{max-width:880px;margin:0 auto;padding:18px 16px 80px}
+.tabs{display:flex;gap:6px;margin-bottom:16px}
+.tab{flex:1;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--surface);cursor:pointer;font-weight:600;color:var(--text2)}
+.tab.on{border-color:var(--gold);color:var(--gold);background:var(--gold-glow)}
+h2{font-family:var(--font-display);font-size:22px;margin-bottom:4px}
+.sub{color:var(--muted);font-size:13px;margin-bottom:14px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:10px}
+.card.click{cursor:pointer}.card.click:hover{border-color:var(--gold-dim)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.row>.m{white-space:nowrap;flex:none}
+.t{font-weight:600}.m{color:var(--muted);font-size:13px}
+.bar{height:6px;background:var(--surface3);border-radius:4px;overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;background:var(--gold)}
+.btn{background:var(--gold);color:#111;border:none;border-radius:10px;padding:11px 16px;font-weight:700;cursor:pointer}
+.btn.sec{background:var(--surface2);color:var(--text);border:1px solid var(--border)}
+.btn.red{background:none;color:var(--red);border:1px solid var(--red)}
+.btn:disabled{opacity:.5;cursor:default}
+.in{width:100%;padding:11px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface2);margin-top:4px}
+.in:focus{outline:none;border-color:var(--gold-dim)}
+label{display:block;font-size:12px;color:var(--text2);font-weight:600;margin-top:12px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.chip{padding:6px 12px;border:1px solid var(--border);border-radius:20px;cursor:pointer;font-size:13px;background:var(--surface);color:var(--text2)}
+.chip.on{border-color:var(--gold);color:var(--gold)}
+.slot{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--border);cursor:pointer}
+.slot:last-child{border-bottom:none}
+.slot:hover{background:var(--surface2)}
+.dot{width:22px;height:22px;border-radius:50%;border:2px solid var(--border-hi);flex:none;display:flex;align-items:center;justify-content:center;font-size:12px}
+.slot.own .dot{background:var(--green);border-color:var(--green);color:#fff}
+.slot .p{color:var(--muted);font-size:12px;width:34px;flex:none}
+.slot .l{flex:1;font-size:14px}
+.list{background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+.err{color:var(--red);font-size:13px;margin-top:10px;min-height:16px}
+.ok{color:var(--green);font-size:13px;margin-top:10px}
+.back{background:none;border:none;color:var(--gold);cursor:pointer;font-weight:600;margin-bottom:10px;padding:4px 0}
+.cat-h{font-size:12px;text-transform:uppercase;letter-spacing:1px;color:var(--gold-dim);margin:18px 0 8px;font-weight:700}
+.pick{max-height:240px;overflow:auto;border:1px solid var(--border);border-radius:10px;margin-top:6px}
+.pick div{padding:9px 12px;border-bottom:1px solid var(--border);cursor:pointer;font-size:14px}
+.pick div:hover,.pick div.on{background:var(--gold-glow);color:var(--gold)}
+.auth{max-width:380px;margin:40px auto}
+.hide{display:none!important}
+.mask{position:fixed;inset:0;background:#0008;display:flex;align-items:flex-end;justify-content:center;z-index:100}
+.sheet{background:var(--surface);border:1px solid var(--border);border-radius:16px 16px 0 0;width:100%;max-width:560px;max-height:92vh;overflow:auto;padding:18px 16px 28px}
+@media(min-width:700px){.mask{align-items:center}.sheet{border-radius:16px}}
+.acts{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
+.empty{text-align:center;color:var(--muted);padding:30px 10px}
+.kv{display:grid;grid-template-columns:130px 1fr;gap:6px 10px;font-size:14px;margin-top:8px}
+.kv b{color:var(--muted);font-weight:500}
+@media(max-width:520px){.brand span{display:none}.brand h1{font-size:19px}.hdr{padding:10px 14px}.ib{padding:6px 8px}}
+</style>
+</head>
+<body>
+<header class="hdr">
+  <div class="brand" onclick="go('home')"><h1>My Currency Vault</h1><span>by Currency Comps</span></div>
+  <div class="hdr-r">
+    <button class="ib" onclick="toggleTheme()" title="Light or dark">☾</button>
+    <button class="ib hide" id="outBtn" onclick="signOut()">Sign out</button>
+  </div>
+</header>
+<main class="wrap" id="app"><div class="empty">Loading…</div></main>
+<div id="modal"></div>
+
+<script>
+var SUPABASE_URL="https://wqizwluccqqfkedpgvve.supabase.co";
+var SUPABASE_KEY="sb_publishable_9DiOeDQje6yiSEITD7WUrw_S2Q-2xyS";
+var sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:true,autoRefreshToken:true,storageKey:'currency-vault-auth'}});
+var S={user:null,sets:null,cols:[],view:'home',tab:'cols',setFilter:'',colId:null,slots:null,items:[],slotFilter:'all',authMode:'in'};
+var app=document.getElementById('app');
+
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function $(id){return document.getElementById(id)}
+function toggleTheme(){document.body.classList.toggle('light');try{localStorage.setItem('cc_theme',document.body.classList.contains('light')?'light':'dark')}catch(e){}}
+try{if(localStorage.getItem('cc_theme')==='light')document.body.classList.add('light')}catch(e){}
+
+/* ---------- sign in ---------- */
+function renderAuth(msg){
+  var m=S.authMode;
+  app.innerHTML='<div class="auth"><h2>'+(m==='up'?'Create your account':m==='reset'?'Reset your password':m==='newpw'?'Choose a new password':'Sign in')+'</h2>'+
+  '<p class="sub">'+(m==='newpw'?'Enter your new password below.':'Same account as Currency Comps. Free to use.')+'</p>'+
+  (m!=='newpw'?'<label>Email</label><input class="in" id="em" type="email" autocomplete="email">':'')+
+  (m!=='reset'?'<label>Password</label><input class="in" id="pw" type="password" autocomplete="'+(m==='in'?'current-password':'new-password')+'">':'')+
+  '<div class="acts"><button class="btn" id="go" style="flex:1" onclick="doAuth()">'+(m==='up'?'Create account':m==='reset'?'Send reset link':m==='newpw'?'Save password':'Sign in')+'</button></div>'+
+  '<div class="err" id="aerr">'+esc(msg||'')+'</div>'+
+  (m==='newpw'?'':'<p class="m" style="margin-top:14px">'+
+    (m==='in'?'<a href="#" onclick="S.authMode=\'up\';renderAuth();return false" style="color:var(--gold)">Create an account</a> · <a href="#" onclick="S.authMode=\'reset\';renderAuth();return false" style="color:var(--gold)">Forgot password</a>'
+    :'<a href="#" onclick="S.authMode=\'in\';renderAuth();return false" style="color:var(--gold)">Back to sign in</a>')+'</p>')+'</div>';
+  var f=$('em')||$('pw');if(f)f.focus();
+  app.querySelectorAll('.in').forEach(function(i){i.addEventListener('keydown',function(e){if(e.key==='Enter')doAuth()})});
+}
+async function doAuth(){
+  var m=S.authMode,em=$('em')&&$('em').value.trim(),pw=$('pw')&&$('pw').value,err=$('aerr'),b=$('go');
+  err.className='err';err.textContent='';b.disabled=true;
+  try{
+    if(m==='newpw'){if(!pw||pw.length<8)throw new Error('Use at least 8 characters.');var r0=await sb.auth.updateUser({password:pw});if(r0.error)throw r0.error;S.authMode='in';history.replaceState(null,'',location.pathname);await boot();return}
+    if(!em)throw new Error('Enter your email.');
+    if(m==='reset'){var r1=await sb.auth.resetPasswordForEmail(em,{redirectTo:location.origin+location.pathname});if(r1.error)throw r1.error;err.className='ok';err.textContent='Check your email for a reset link.';return}
+    if(!pw)throw new Error('Enter your password.');
+    if(m==='up'){var r2=await sb.auth.signUp({email:em,password:pw,options:{emailRedirectTo:location.origin+location.pathname}});if(r2.error)throw r2.error;
+      if(!r2.data.session){err.className='ok';err.textContent='Check your email to confirm your account, then sign in.';return}}
+    else{var r3=await sb.auth.signInWithPassword({email:em,password:pw});if(r3.error)throw r3.error}
+    await boot();
+  }catch(e){err.className='err';err.textContent=(e&&e.message)||'Something went wrong.'}
+  finally{b.disabled=false}
+}
+async function signOut(){await sb.auth.signOut();S.user=null;S.cols=[];$('outBtn').classList.add('hide');S.authMode='in';renderAuth()}
+
+/* ---------- data ---------- */
+async function loadSets(){if(S.sets)return;var r=await sb.from('vault_sets').select('id,category,section,kind,name,sort').order('sort');if(r.error)throw r.error;S.sets=r.data}
+async function loadCols(){
+  var r=await sb.from('vault_collections').select('id,name,set_id,created_at').order('created_at',{ascending:false});if(r.error)throw r.error;S.cols=r.data;
+  var p=await sb.from('vault_set_progress').select('collection_id,slots_total,slots_filled');S.prog={};(p.data||[]).forEach(function(x){S.prog[x.collection_id]=x});
+  var c=await sb.from('vault_items').select('collection_id');S.counts={};(c.data||[]).forEach(function(x){S.counts[x.collection_id]=(S.counts[x.collection_id]||0)+1});
+}
+function setById(id){return (S.sets||[]).find(function(s){return s.id===id})}
+async function loadSlots(setId){
+  var out=[],from=0;
+  while(true){var r=await sb.from('vault_slots').select('id,position,label,star,vault_slot_accepts(catalog_row_id)').eq('set_id',setId).order('position').range(from,from+999);
+    if(r.error)throw r.error;out=out.concat(r.data);if(r.data.length<1000)break;from+=1000}
+  return out.map(function(s){return{id:s.id,pos:s.position,label:s.label,star:s.star,acc:s.vault_slot_accepts.map(function(a){return a.catalog_row_id})}});
+}
+async function loadItems(colId){var r=await sb.from('vault_items').select('*').eq('collection_id',colId).order('created_at');if(r.error)throw r.error;return r.data}
+function ownedBy(slot,items){return items.filter(function(i){return i.is_star===slot.star&&slot.acc.indexOf(i.catalog_row_id)>=0})}
+
+/* ---------- views ---------- */
+function go(v,arg){S.view=v;if(v==='col')S.colId=arg;render()}
+async function render(){
+  if(!S.user)return renderAuth();
+  try{
+    if(S.view==='col')return await renderCol();
+    await loadSets();await loadCols();renderHome();
+  }catch(e){app.innerHTML='<div class="empty">Couldn\'t load: '+esc(e.message)+'<br><br><button class="btn sec" onclick="render()">Try again</button></div>'}
+}
+function renderHome(){
+  var h='<div class="tabs"><button class="tab'+(S.tab==='cols'?' on':'')+'" onclick="S.tab=\'cols\';renderHome()">My collections</button><button class="tab'+(S.tab==='sets'?' on':'')+'" onclick="S.tab=\'sets\';renderHome()">Browse sets</button></div>';
+  if(S.tab==='cols'){
+    h+='<div class="row" style="margin-bottom:12px"><div><h2>My collections</h2><div class="sub" style="margin:0">'+S.cols.length+' collection'+(S.cols.length===1?'':'s')+'</div></div><button class="btn" onclick="newCol()">+ New</button></div>';
+    if(!S.cols.length)h+='<div class="empty">No collections yet.<br>Start one from a registry set, or make your own group.<br><br><button class="btn" onclick="S.tab=\'sets\';renderHome()">Browse sets</button></div>';
+    S.cols.forEach(function(c){var st=c.set_id&&setById(c.set_id),p=S.prog[c.id],n=S.counts[c.id]||0;
+      h+='<div class="card click" onclick="go(\'col\',\''+c.id+'\')"><div class="row"><div><div class="t">'+esc(c.name)+'</div><div class="m">'+(st?(st.name===c.name?'Registry set':esc(st.name)):'Own group')+' · '+n+' note'+(n===1?'':'s')+'</div></div>'+(p?'<div class="m">'+p.slots_filled+' / '+p.slots_total+'</div>':'')+'</div>'+(p?'<div class="bar"><i style="width:'+(p.slots_total?Math.round(100*p.slots_filled/p.slots_total):0)+'%"></i></div>':'')+'</div>'});
+  }else{
+    h+='<h2>Registry sets</h2><div class="sub">232 checklists built from the Currency Comps catalog.</div><input class="in" id="sf" placeholder="Search sets, e.g. $5 or 1934" value="'+esc(S.setFilter)+'">';
+    h+='<div id="setlist"></div>';
+  }
+  app.innerHTML=h;
+  if(S.tab==='sets'){$('sf').addEventListener('input',function(){S.setFilter=this.value;drawSets()});drawSets()}
+}
+function drawSets(){
+  var q=S.setFilter.toLowerCase().trim(),h='',last='';
+  S.sets.filter(function(s){return !q||(s.name+' '+s.category+' '+(s.section||'')).toLowerCase().indexOf(q)>=0}).forEach(function(s){
+    if(s.category!==last){h+='<div class="cat-h">'+esc(s.category)+'</div>';last=s.category}
+    h+='<div class="card click" onclick="startSet('+s.id+')"><div class="row"><div><div class="t">'+esc(s.name)+'</div><div class="m">'+esc(s.kind)+(s.section?' · '+esc(s.section):'')+'</div></div><div class="m">Start ›</div></div></div>'});
+  $('setlist').innerHTML=h||'<div class="empty">No sets match.</div>';
+}
+function newCol(setId){
+  var st=setId&&setById(setId);
+  modal('<h2>New collection</h2><label>Name</label><input class="in" id="cn" value="'+esc(st?st.name:'')+'" maxlength="120">'+
+    (st?'<p class="m" style="margin-top:8px">Follows the checklist: '+esc(st.name)+'</p>':'<p class="m" style="margin-top:8px">An own group has no checklist. To follow a registry set, start it from Browse sets.</p>')+
+    '<div class="err" id="cerr"></div><div class="acts"><button class="btn" id="csave" onclick="saveCol('+(setId||'null')+')">Create</button><button class="btn sec" onclick="closeModal()">Cancel</button></div>');
+  $('cn').focus();
+}
+function startSet(id){newCol(id)}
+async function saveCol(setId){
+  var n=$('cn').value.trim();if(!n){$('cerr').textContent='Give it a name.';return}
+  $('csave').disabled=true;
+  var r=await sb.from('vault_collections').insert({name:n,set_id:setId}).select('id').single();
+  if(r.error){$('cerr').textContent=r.error.message;$('csave').disabled=false;return}
+  closeModal();S.tab='cols';go('col',r.data.id);
+}
+async function renderCol(){
+  app.innerHTML='<div class="empty">Loading…</div>';
+  await loadSets();
+  var r=await sb.from('vault_collections').select('*').eq('id',S.colId).single();if(r.error){go('home');return}
+  var c=S.col=r.data;S.items=await loadItems(c.id);
+  S.slots=c.set_id?await loadSlots(c.set_id):null;
+  drawCol();
+}
+function drawCol(){
+  var c=S.col,st=c.set_id&&setById(c.set_id),h='<button class="back" onclick="go(\'home\')">‹ My collections</button>';
+  h+='<div class="row"><div><h2>'+esc(c.name)+'</h2><div class="sub" style="margin:0">'+(st?(st.name===c.name?'Registry set':esc(st.name)):'Own group')+'</div></div><button class="ib" onclick="editCol()">Edit</button></div>';
+  if(S.slots){
+    var own=S.slots.filter(function(s){return ownedBy(s,S.items).length}).length,tot=S.slots.length;
+    var used={};S.slots.forEach(function(s){ownedBy(s,S.items).forEach(function(i){used[i.id]=1})});
+    var extra=S.items.filter(function(i){return !used[i.id]});
+    h+='<div class="card" style="margin-top:12px"><div class="row"><div class="t">'+own+' of '+tot+' filled</div><div class="m">'+(tot?Math.round(100*own/tot):0)+'%</div></div><div class="bar"><i style="width:'+(tot?100*own/tot:0)+'%"></i></div></div>';
+    h+='<div class="chips">'+['all','missing','owned','stars'].map(function(f){return '<span class="chip'+(S.slotFilter===f?' on':'')+'" onclick="S.slotFilter=\''+f+'\';drawCol()">'+{all:'All',missing:'Missing',owned:'Owned',stars:'Stars'}[f]+'</span>'}).join('')+'<span class="chip" onclick="addNote()">+ Add a note</span></div>';
+    var rows=S.slots.filter(function(s){var o=ownedBy(s,S.items).length;return S.slotFilter==='all'||(S.slotFilter==='missing'&&!o)||(S.slotFilter==='owned'&&o)||(S.slotFilter==='stars'&&s.star)});
+    h+='<div class="list">'+(rows.map(function(s){var o=ownedBy(s,S.items);return '<div class="slot'+(o.length?' own':'')+'" onclick="slotTap('+s.id+')"><span class="p">'+s.pos+'</span><span class="dot">'+(o.length?'✓':'')+'</span><span class="l">'+esc(s.label)+(o.length?'<div class="m">'+o.map(function(i){return esc(noteLine(i))}).join(' · ')+'</div>':'')+'</span></div>'}).join('')||'<div class="empty">Nothing here.</div>')+'</div>';
+    if(extra.length){h+='<div class="cat-h">Other notes in this collection</div>';extra.forEach(function(i){h+=noteCard(i)})}
+  }else{
+    h+='<div class="acts" style="margin:12px 0"><button class="btn" onclick="addNote()">+ Add a note</button></div>';
+    if(!S.items.length)h+='<div class="empty">No notes yet.</div>';
+    S.items.forEach(function(i){h+=noteCard(i)});
+  }
+  app.innerHTML=h;
+}
+function noteLine(i){return [i.grader&&i.grade?i.grader+' '+i.grade:(i.grade||''),i.serial?'#'+i.serial:''].filter(Boolean).join(' ')||'Owned'}
+function noteCard(i){return '<div class="card click" onclick="showNote(\''+i.id+'\')"><div class="t">'+esc(i.catalog_number||'Note')+(i.is_star?' ★':'')+(i.charter_number?' · Ch. '+esc(i.charter_number):'')+'</div><div class="m">'+esc(noteLine(i))+'</div></div>'}
+function slotTap(id){
+  var s=S.slots.find(function(x){return x.id===id}),o=ownedBy(s,S.items);
+  if(o.length===1)return showNote(o[0].id);
+  if(o.length>1){modal('<h2>'+esc(s.label)+'</h2>'+o.map(noteCard).join('')+'<div class="acts"><button class="btn" onclick="closeModal();addNote('+id+')">+ Add another</button><button class="btn sec" onclick="closeModal()">Close</button></div>');return}
+  addNote(id);
+}
+function editCol(){
+  modal('<h2>Edit collection</h2><label>Name</label><input class="in" id="en" value="'+esc(S.col.name)+'" maxlength="120"><div class="err" id="eerr"></div>'+
+  '<div class="acts"><button class="btn" onclick="saveColName()">Save</button><button class="btn sec" onclick="closeModal()">Cancel</button></div>'+
+  '<div class="acts" style="margin-top:24px"><button class="btn red" id="delc" onclick="delCol()">Delete collection</button></div>');
+}
+async function saveColName(){var n=$('en').value.trim();if(!n)return;var r=await sb.from('vault_collections').update({name:n,updated_at:new Date().toISOString()}).eq('id',S.col.id);if(r.error){$('eerr').textContent=r.error.message;return}S.col.name=n;closeModal();drawCol()}
+async function delCol(){var b=$('delc');if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again to delete it and its '+S.items.length+' note'+(S.items.length===1?'':'s');return}
+  var r=await sb.from('vault_collections').delete().eq('id',S.col.id);if(r.error){$('eerr').textContent=r.error.message;return}closeModal();go('home')}
+
+/* ---------- notes ---------- */
+var N={};
+async function addNote(slotId,itemId){
+  var it=itemId?S.items.find(function(x){return x.id===itemId}):null,s=slotId?S.slots.find(function(x){return x.id===slotId}):null;
+  N={item:it,slot:s,rowId:it?it.catalog_row_id:null,catNum:it?it.catalog_number:'',choices:[]};
+  var v=function(k){return esc(it&&it[k]!=null?it[k]:'')};
+  modal('<h2>'+(it?'Edit note':'Add a note')+'</h2>'+(s?'<p class="m">'+esc(s.label)+'</p>':'')+
+   '<label>Catalog number</label><input class="in" id="nq" placeholder="e.g. 1700, 273, CT-12" autocomplete="off" value="'+esc(N.catNum||'')+'"><div class="pick hide" id="npick"></div>'+
+   '<div class="g2"><div><label>Charter number (Nationals)</label><input class="in" id="nch" inputmode="numeric" value="'+v('charter_number')+'"></div><div><label>Star / replacement</label><select class="in" id="nst"><option value="0">No</option><option value="1"'+((it?it.is_star:s&&s.star)?' selected':'')+'>Yes</option></select></div></div>'+
+   '<label>Serial number</label><input class="in" id="nse" value="'+v('serial')+'">'+
+   '<div class="g2"><div><label>Grading company</label><select class="in" id="ngr">'+['','PMG','PCGS Banknote','CGA','Raw','Other'].map(function(g){return '<option'+((it&&it.grader===g)?' selected':'')+'>'+g+'</option>'}).join('')+'</select></div><div><label>Grade</label><input class="in" id="ngd" placeholder="e.g. 64 EPQ" value="'+v('grade')+'"></div></div>'+
+   '<label>Cert number</label><input class="in" id="nce" value="'+v('cert_number')+'">'+
+   '<div class="g2"><div><label>Price paid ($)</label><input class="in" id="npp" inputmode="decimal" value="'+v('price_paid')+'"></div><div><label>Date bought</label><input class="in" id="ndb" type="date" value="'+v('date_bought')+'"></div></div>'+
+   '<label>Private notes</label><textarea class="in" id="nno" rows="3">'+v('private_notes')+'</textarea>'+
+   '<div class="err" id="nerr"></div><div class="acts"><button class="btn" id="nsave" onclick="saveNote()">Save</button><button class="btn sec" onclick="closeModal()">Cancel</button></div>');
+  var q=$('nq'),t;q.addEventListener('input',function(){N.rowId=null;clearTimeout(t);t=setTimeout(lookup,250)});
+  if(s){var r=await sb.from('catalog_master').select('row_id,fr_number,denomination,series_designation,series_year,type').in('row_id',s.acc);
+    N.choices=(r.data||[]).sort(function(a,b){return String(a.fr_number).localeCompare(String(b.fr_number),undefined,{numeric:true})});
+    if(N.choices.length===1){N.rowId=N.choices[0].row_id;q.value=N.choices[0].fr_number}else showPick(N.choices)}
+}
+async function lookup(){
+  var q=$('nq').value.trim();if(!q){$('npick').classList.add('hide');return}
+  var r=await sb.from('catalog_master').select('row_id,fr_number,denomination,series_designation,series_year,type').neq('status','invalid').ilike('fr_number',q.replace(/^fr\.?\s*/i,'')+'%').order('fr_number').limit(25);
+  showPick(r.data||[]);
+}
+function catText(c){return c.fr_number+' · '+[c.denomination,c.series_designation||c.series_year,c.type].filter(Boolean).join(' ')}
+function showPick(list){
+  var p=$('npick');if(!list.length){p.innerHTML='<div class="m">No catalog match. You can still save it as typed.</div>';p.classList.remove('hide');return}
+  p.innerHTML=list.map(function(c){return '<div data-id="'+c.row_id+'" data-fr="'+esc(c.fr_number)+'"'+(c.row_id===N.rowId?' class="on"':'')+'>'+esc(catText(c))+'</div>'}).join('');
+  p.classList.remove('hide');
+  p.querySelectorAll('[data-id]').forEach(function(d){d.onclick=function(){N.rowId=+d.dataset.id;$('nq').value=d.dataset.fr;p.classList.add('hide')}});
+}
+async function saveNote(){
+  var e=$('nerr'),num=$('nq').value.trim(),pp=$('npp').value.trim().replace(/[$,]/g,'');
+  if(!num&&!$('nch').value.trim()){e.textContent='Enter a catalog number or a charter number.';return}
+  if(pp&&isNaN(+pp)){e.textContent='Price paid must be a number.';return}
+  var d={collection_id:S.col.id,catalog_row_id:N.rowId,catalog_number:num||null,charter_number:$('nch').value.trim()||null,is_star:$('nst').value==='1',serial:$('nse').value.trim()||null,
+    grader:$('ngr').value||null,grade:$('ngd').value.trim()||null,cert_number:$('nce').value.trim()||null,price_paid:pp?+pp:null,date_bought:$('ndb').value||null,private_notes:$('nno').value.trim()||null};
+  $('nsave').disabled=true;
+  var r=N.item?await sb.from('vault_items').update(Object.assign(d,{updated_at:new Date().toISOString()})).eq('id',N.item.id):await sb.from('vault_items').insert(d);
+  if(r.error){e.textContent=r.error.message;$('nsave').disabled=false;return}
+  closeModal();S.items=await loadItems(S.col.id);drawCol();
+}
+function showNote(id){
+  var i=S.items.find(function(x){return x.id===id});if(!i)return;
+  var rows=[['Catalog number',i.catalog_number],['Charter',i.charter_number],['Star',i.is_star?'Yes':'No'],['Serial',i.serial],['Grading company',i.grader],['Grade',i.grade],['Cert number',i.cert_number],
+    ['Price paid',i.price_paid!=null?'$'+Number(i.price_paid).toLocaleString(undefined,{minimumFractionDigits:2}):''],['Date bought',i.date_bought],['Private notes',i.private_notes]].filter(function(r){return r[1]});
+  modal('<h2>'+esc(i.catalog_number||'Note')+(i.is_star?' ★':'')+'</h2><div class="kv">'+rows.map(function(r){return '<b>'+r[0]+'</b><span>'+esc(r[1])+'</span>'}).join('')+'</div>'+
+   '<div class="err" id="derr"></div><div class="acts"><button class="btn" onclick="closeModal();addNote(null,\''+i.id+'\')">Edit</button><button class="btn sec" onclick="closeModal()">Close</button><button class="btn red" id="deln" onclick="delNote(\''+i.id+'\')">Delete</button></div>');
+}
+async function delNote(id){var b=$('deln');if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again to delete';return}
+  var r=await sb.from('vault_items').delete().eq('id',id);if(r.error){$('derr').textContent=r.error.message;return}closeModal();S.items=await loadItems(S.col.id);drawCol()}
+
+/* ---------- modal ---------- */
+function modal(h){$('modal').innerHTML='<div class="mask" onclick="if(event.target===this)closeModal()"><div class="sheet">'+h+'</div></div>'}
+function closeModal(){$('modal').innerHTML=''}
+document.addEventListener('keydown',function(e){if(e.key==='Escape')closeModal()});
+
+/* ---------- start ---------- */
+async function boot(){
+  var r=await sb.auth.getSession();S.user=r.data.session&&r.data.session.user;
+  $('outBtn').classList.toggle('hide',!S.user);
+  render();
+}
+sb.auth.onAuthStateChange(function(ev,session){
+  if(ev==='PASSWORD_RECOVERY'){S.user=null;S.authMode='newpw';renderAuth();return}
+  if(ev==='SIGNED_OUT'){S.user=null}
+});
+if(/type=recovery/.test(location.hash)){S.authMode='newpw';renderAuth()}else boot();
+</script>
+</body>
+</html>
