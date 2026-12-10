@@ -1571,6 +1571,7 @@ function logSearch(resultCount) {
           var held=false; try{ held = await ccTrialMaybeStart(session); }catch(_t){ held=false; }
           if(held) return;
           initSupabase();
+          ccTrialRefresh();
         } else {
           // 24-hour trial: a visitor arriving on a trial link sees the email box, not the password box.
           var tg=false; try{ tg = ccTrialShowEmail(); }catch(_t2){ tg=false; }
@@ -1714,9 +1715,14 @@ function logSearch(resultCount) {
       ccTrialPane('Start');
       return true;
     }
+    // Show the countdown banner as soon as the app opens, without waiting for the first search.
+    async function ccTrialRefresh(){
+      try{ var r=await sb.rpc('cc_access_state'); if(r && !r.error && r.data && window.ccTrialSync) window.ccTrialSync(r.data); }catch(e){}
+    }
     function ccTrialEnterApp(){
       ccTrialPane(null);
       initSupabase();
+      ccTrialRefresh();
     }
     function ccTrialRefuse(reason){
       var head='This free day has already been used';
