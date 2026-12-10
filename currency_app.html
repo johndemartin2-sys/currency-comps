@@ -253,6 +253,56 @@ td a:hover { text-decoration: underline; }
         <a href="#" id="authToggle" style="color:#9bb;text-decoration:none;">Create account</a>
         <a href="#" id="authForgot" style="color:#9bb;text-decoration:none;">Forgot password?</a>
       </div>
+      <div style="margin-top:10px;font-size:12.5px;text-align:center;">
+        <a href="#" id="authMagic" style="color:#9bb;text-decoration:none;">No password? Email me a sign-in link</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- 24-hour free trial: email-link entry, start page, and refusal page -->
+  <div id="ccTrialGate" style="display:none;position:fixed;inset:0;z-index:9998;background:#0b0b0f;color:#e9e9ee;align-items:center;justify-content:center;font-family:'DM Sans',sans-serif;overflow:auto;">
+    <div style="width:380px;max-width:92vw;background:#16161c;border:1px solid #2a2a33;border-radius:14px;padding:28px;margin:20px 0;">
+      <h2 style="margin:0 0 4px;font-family:'Playfair Display',serif;color:#c9a44c;">Currency Comps</h2>
+
+      <div id="ccTrialEmailPane" style="display:none;">
+        <p style="margin:0 0 6px;font-size:17px;font-weight:600;">Try it free for 24 hours</p>
+        <p style="margin:0 0 16px;font-size:13px;opacity:.75;line-height:1.5;">No password. No credit card. Tell us who you are and we&rsquo;ll email you a link.</p>
+        <div style="display:flex;gap:8px;margin-bottom:10px;">
+          <input id="ccTrialFirst" type="text" placeholder="First name" autocomplete="given-name" style="width:50%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #2a2a33;background:#0b0b0f;color:#e9e9ee;">
+          <input id="ccTrialLast" type="text" placeholder="Last name" autocomplete="family-name" style="width:50%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #2a2a33;background:#0b0b0f;color:#e9e9ee;">
+        </div>
+        <input id="ccTrialEmail" type="email" placeholder="Email" autocomplete="email" inputmode="email" style="width:100%;box-sizing:border-box;margin-bottom:14px;padding:10px;border-radius:8px;border:1px solid #2a2a33;background:#0b0b0f;color:#e9e9ee;">
+        <button id="ccTrialSend" style="width:100%;padding:11px;border:0;border-radius:8px;background:#c9a44c;color:#0b0b0f;font-weight:600;cursor:pointer;">Email me my link</button>
+        <p style="margin:14px 0 0;padding:10px 12px;font-size:12.5px;line-height:1.5;border:1px solid #4a3f22;border-radius:8px;background:#1d1a12;color:#e7c873;">Your 24 hours start when you activate. Don&rsquo;t activate until you&rsquo;re ready to use it.</p>
+        <div id="ccTrialEmailMsg" style="min-height:18px;margin-top:10px;font-size:12.5px;color:#e98;"></div>
+        <div style="margin-top:6px;font-size:12.5px;text-align:center;"><a href="#" id="ccTrialToSignIn" style="color:#9bb;text-decoration:none;">Already a member? Sign in</a></div>
+      </div>
+
+      <div id="ccTrialSentPane" style="display:none;">
+        <p style="margin:0 0 6px;font-size:17px;font-weight:600;">Check your email</p>
+        <p style="margin:0 0 12px;font-size:13.5px;opacity:.85;line-height:1.55;">We sent a link to <b id="ccTrialSentTo"></b>. Tap it on this device and you&rsquo;re in. Nothing starts until you press <b>Start my 24 hours</b>.</p>
+        <p style="margin:0 0 12px;font-size:12.5px;opacity:.65;line-height:1.5;">Not there in a minute? Check spam or junk.</p>
+        <div id="ccTrialSentMsg" style="min-height:18px;font-size:12.5px;color:#e98;"></div>
+        <div style="margin-top:6px;font-size:12.5px;text-align:center;"><a href="#" id="ccTrialResend" style="color:#9bb;text-decoration:none;">Use a different email</a></div>
+      </div>
+
+      <div id="ccTrialStartPane" style="display:none;">
+        <p style="margin:0 0 6px;font-size:17px;font-weight:600;">You&rsquo;re in<span id="ccTrialHello"></span></p>
+        <p style="margin:0 0 14px;font-size:13.5px;opacity:.85;line-height:1.55;">Your free day is ready: full access to every search, source and estimate for 24 hours.</p>
+        <p style="margin:0 0 16px;padding:10px 12px;font-size:12.5px;line-height:1.5;border:1px solid #4a3f22;border-radius:8px;background:#1d1a12;color:#e7c873;">Your 24 hours start the moment you press the button, and they can&rsquo;t be paused. Don&rsquo;t activate until you&rsquo;re ready to use it.</p>
+        <button id="ccTrialStart" style="width:100%;padding:12px;border:0;border-radius:8px;background:#c9a44c;color:#0b0b0f;font-weight:700;font-size:15px;cursor:pointer;">Start my 24 hours</button>
+        <div id="ccTrialStartMsg" style="min-height:18px;margin-top:10px;font-size:12.5px;color:#e98;"></div>
+        <div style="margin-top:6px;font-size:12.5px;display:flex;justify-content:space-between;">
+          <a href="#" id="ccTrialLater" style="color:#9bb;text-decoration:none;">Not now, I&rsquo;ll come back</a>
+          <a href="#" id="ccTrialSkip" style="color:#9bb;text-decoration:none;">See plans instead</a>
+        </div>
+      </div>
+
+      <div id="ccTrialNoPane" style="display:none;">
+        <p id="ccTrialNoHead" style="margin:0 0 6px;font-size:17px;font-weight:600;">This free day has already been used</p>
+        <p id="ccTrialNoBody" style="margin:0 0 16px;font-size:13.5px;opacity:.85;line-height:1.55;">The free day is one per person and per device. You can keep going with the 7-day free trial on the monthly plan.</p>
+        <button id="ccTrialNoPlans" style="width:100%;padding:12px;border:0;border-radius:8px;background:#c9a44c;color:#0b0b0f;font-weight:700;font-size:15px;cursor:pointer;">See plans</button>
+      </div>
     </div>
   </div>
 
@@ -274,6 +324,13 @@ td a:hover { text-decoration: underline; }
     <span class="stat">Matching: <b id="matchCount">—</b></span>
     <button class="theme-btn" onclick="toggleTheme()" title="Toggle light/dark">☾</button>
   </div>
+</div>
+
+<!-- 24-hour free trial countdown -->
+<div id="ccTrialBanner" style="display:none;align-items:center;justify-content:center;flex-wrap:wrap;gap:10px;padding:9px 14px;background:#1d1a12;border-bottom:1px solid #4a3f22;color:#e7c873;font-size:13.5px;font-family:'DM Sans',sans-serif;">
+  <span id="ccTrialBannerText">Free trial</span>
+  <button id="ccTrialBannerMonthly" style="padding:5px 12px;font-size:12.5px;border:1px solid #c9a44c;border-radius:6px;background:transparent;color:#e7c873;cursor:pointer;font-weight:600;">Start 7-day free trial</button>
+  <button id="ccTrialBannerAnnual" style="padding:5px 12px;font-size:12.5px;border:1px solid #c9a44c;border-radius:6px;background:#c9a44c;color:#0b0b0f;cursor:pointer;font-weight:700;">Annual for $229 (save $41)</button>
 </div>
 
 <!-- ═══ ERROR BANNER ═══ -->
@@ -681,7 +738,7 @@ async function runQuery() {
     '<tr class="loading-row"><td colspan="11">Searching…</td></tr>';
 
   try {
-    let _u=null; try{const {data:{session:_s}}=await sb.auth.getSession(); _u=_s?_s.user:null;}catch(_e){_u=null;} if(_u){let _ok=false,_ee=false; async function _chk(){try{if(MODE==="coins"){const {data:_ent,error:_er}=await sb.rpc("has_entitlement",{p_product:"coins"});if(_er)throw _er;_ok=(_ent===true);}else{const {data:_prof,error:_er}=await sb.from("profiles").select("subscription_status").eq("id",_u.id).single();if(_er)throw _er;_ok=!!(_prof&&_prof.subscription_status==="active");}return true;}catch(_e){_ee=true;return false;}} let _ck1=await _chk(); if(!_ck1){await new Promise(function(r){setTimeout(r,600);}); _ee=false; await _chk();} window.ccHasAccess=_ok;if(!_ok&&!_ee){if(window.ccUpdatePaywall)window.ccUpdatePaywall(0); document.getElementById("tbody").innerHTML='<tr class="empty-row"><td colspan="11">Subscribe to view results.</td></tr>'; return;}} let q = sb.from(TABLE).select("*", { count: "estimated" });
+    let _u=null; try{const {data:{session:_s}}=await sb.auth.getSession(); _u=_s?_s.user:null;}catch(_e){_u=null;} if(_u){let _ok=false,_ee=false; async function _chk(){try{if(MODE==="coins"){const {data:_ent,error:_er}=await sb.rpc("has_entitlement",{p_product:"coins"});if(_er)throw _er;_ok=(_ent===true);}else{let _st=null,_se=null;try{const _r=await sb.rpc("cc_access_state");_st=_r.data;_se=_r.error;}catch(_x){_se=_x;}if(!_se&&_st&&typeof _st==="object"){_ok=!!(_st.paid||_st.trial_active);try{if(window.ccTrialSync)window.ccTrialSync(_st);}catch(_y){}}else{const {data:_prof,error:_er}=await sb.from("profiles").select("subscription_status").eq("id",_u.id).single();if(_er)throw _er;_ok=!!(_prof&&_prof.subscription_status==="active");}}return true;}catch(_e){_ee=true;return false;}} let _ck1=await _chk(); if(!_ck1){await new Promise(function(r){setTimeout(r,600);}); _ee=false; await _chk();} window.ccHasAccess=_ok;if(!_ok&&!_ee){if(window.ccUpdatePaywall)window.ccUpdatePaywall(0); document.getElementById("tbody").innerHTML='<tr class="empty-row"><td colspan="11">Subscribe to view results.</td></tr>'; return;}} let q = sb.from(TABLE).select("*", { count: "estimated" });
     q = (await applyFilters(q)).q;
     q = q.order(sortCol, { ascending: sortAsc, nullsFirst: false });
     q = q.range(page * PER, (page + 1) * PER - 1);
@@ -1510,9 +1567,14 @@ function logSearch(resultCount) {
         if(session){
           var g=document.getElementById('authGate'); if(g) g.style.display='none';
           var so=document.getElementById('ccSignOut'); if(so) so.style.display='inline-block';
+          // 24-hour trial: a signed-in visitor with a trial waiting sees the start page first.
+          var held=false; try{ held = await ccTrialMaybeStart(session); }catch(_t){ held=false; }
+          if(held) return;
           initSupabase();
         } else {
-          var g2=document.getElementById('authGate'); if(g2) g2.style.display='flex';
+          // 24-hour trial: a visitor arriving on a trial link sees the email box, not the password box.
+          var tg=false; try{ tg = ccTrialShowEmail(); }catch(_t2){ tg=false; }
+          if(!tg){ var g2=document.getElementById('authGate'); if(g2) g2.style.display='flex'; }
         }
       }catch(err){ var g3=document.getElementById('authGate'); if(g3) g3.style.display='flex'; }
     }
@@ -1565,8 +1627,268 @@ function logSearch(resultCount) {
       var f=document.getElementById('authForgot'); if(f) f.addEventListener('click', function(e){ e.preventDefault(); ccDoReset(); });
       var pw=document.getElementById('authPw'); if(pw) pw.addEventListener('keydown', function(e){ if(e.key==='Enter') ccDoPrimary(); });
       var so=document.getElementById('ccSignOut'); if(so) so.addEventListener('click', async function(){ await sb.auth.signOut(); location.reload(); });
-      if(sb && sb.auth && sb.auth.onAuthStateChange){ sb.auth.onAuthStateChange(function(_e,s){ if(!s){ var g=document.getElementById('authGate'); if(g) g.style.display='flex'; var b=document.getElementById('ccSignOut'); if(b) b.style.display='none'; } }); }
+      if(sb && sb.auth && sb.auth.onAuthStateChange){ sb.auth.onAuthStateChange(function(_e,s){ if(!s){ var tgt=document.getElementById('ccTrialGate'); var trialUp=!!(tgt && tgt.style.display==='flex'); var g=document.getElementById('authGate'); if(g && !trialUp) g.style.display='flex'; var b=document.getElementById('ccSignOut'); if(b) b.style.display='none'; } }); }
+      var mg=document.getElementById('authMagic'); if(mg) mg.addEventListener('click', function(e){ e.preventDefault(); ccDoMagic(); });
     }
+
+    // ==== 24-HOUR FREE TRIAL (email link, no password, no card) ====
+    // Flow: trial link -> name + email -> emailed link -> "Start my 24 hours" -> countdown -> plans.
+    // All enforcement lives in the database (redeem_trial / is_paid_member); this is display only.
+    var CC_TRIAL_KEY='cc-trial-pending', CC_TRIAL_SKIP='cc-trial-skip', CC_DEVICE_KEY='cc-device-id';
+    var ccTrialTimer=null, ccTrialEnded=false, ccTrialSkew=0;
+    function ccTrialEl(id){ return document.getElementById(id); }
+    function ccTrialCodeFromUrl(){
+      try{ var c=(new URLSearchParams(location.search).get('trial')||'').toLowerCase().trim(); return /^[a-z0-9_-]{1,32}$/.test(c) ? c : ''; }catch(e){ return ''; }
+    }
+    function ccTrialGetPending(){ try{ var j=JSON.parse(localStorage.getItem(CC_TRIAL_KEY)||'null'); return (j && j.code) ? j : null; }catch(e){ return null; } }
+    function ccTrialSetPending(o){ try{ localStorage.setItem(CC_TRIAL_KEY, JSON.stringify(o)); }catch(e){} }
+    function ccTrialClearPending(){
+      try{ localStorage.removeItem(CC_TRIAL_KEY); }catch(e){}
+      try{ var u=new URL(location.href); if(u.searchParams.has('trial')){ u.searchParams.delete('trial'); history.replaceState({}, '', u.pathname + (u.search||'') + (u.hash||'')); } }catch(e){}
+    }
+    function ccTrialPane(name){
+      ['Email','Sent','Start','No'].forEach(function(n){ var p=ccTrialEl('ccTrial'+n+'Pane'); if(p) p.style.display = (n===name) ? 'block' : 'none'; });
+      var g=ccTrialEl('ccTrialGate'); if(g) g.style.display = name ? 'flex' : 'none';
+      if(name){ var ag=ccTrialEl('authGate'); if(ag) ag.style.display='none'; }
+    }
+    function ccTrialMsg(id, t, ok){ var m=ccTrialEl(id); if(m){ m.textContent=t||''; m.style.color = ok ? '#7c9' : '#e98'; } }
+    function ccTrialLinkUrl(code){ return location.origin + location.pathname + '?trial=' + encodeURIComponent(code); }
+
+    // Logged-out visitor on a trial link: show the email box. Returns true when it took over the screen.
+    function ccTrialShowEmail(){
+      var code=ccTrialCodeFromUrl();
+      if(!code) return false;
+      var pend=ccTrialGetPending();
+      if(pend && pend.email && pend.sent){
+        var st=ccTrialEl('ccTrialSentTo'); if(st) st.textContent=pend.email;
+        ccTrialPane('Sent');
+      } else {
+        ccTrialPane('Email');
+      }
+      return true;
+    }
+    async function ccTrialSend(){
+      ccEnsureSb();
+      var first=((ccTrialEl('ccTrialFirst')||{}).value||'').trim();
+      var last=((ccTrialEl('ccTrialLast')||{}).value||'').trim();
+      var email=((ccTrialEl('ccTrialEmail')||{}).value||'').trim();
+      var code=ccTrialCodeFromUrl() || ((ccTrialGetPending()||{}).code) || '';
+      if(!first || !last){ ccTrialMsg('ccTrialEmailMsg','Please enter your first and last name.'); return; }
+      if(!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)){ ccTrialMsg('ccTrialEmailMsg','Please enter a valid email address.'); return; }
+      var btn=ccTrialEl('ccTrialSend'); if(btn){ btn.disabled=true; btn.textContent='Sending…'; }
+      function done(){ if(btn){ btn.disabled=false; btn.textContent='Email me my link'; } }
+      try{
+        var chk=await sb.rpc('trial_email_check',{ p_email: email });
+        if(chk && chk.data && chk.data.ok===false){
+          ccTrialMsg('ccTrialEmailMsg', chk.data.reason==='blocked_domain' ? 'Please use your regular email address. Temporary inboxes can’t be used for the free day.' : 'Please enter a valid email address.');
+          done(); return;
+        }
+      }catch(e){ /* the database re-checks at activation */ }
+      try{
+        var r=await sb.auth.signInWithOtp({ email: email, options: { shouldCreateUser: true, emailRedirectTo: ccTrialLinkUrl(code), data: { first_name: first, last_name: last, trial_code: code } } });
+        if(r && r.error){
+          var em=(r.error.message||'');
+          ccTrialMsg('ccTrialEmailMsg', /rate limit|too many|seconds/i.test(em) ? 'We’re sending a lot of links right now. Please wait a minute and try again.' : (em || 'Could not send the link. Please try again.'));
+          done(); return;
+        }
+      }catch(e){ ccTrialMsg('ccTrialEmailMsg','Network error. Please try again.'); done(); return; }
+      ccTrialSetPending({ code: code, first: first, last: last, email: email, sent: Date.now() });
+      var st=ccTrialEl('ccTrialSentTo'); if(st) st.textContent=email;
+      done(); ccTrialPane('Sent');
+    }
+
+    // Signed-in visitor: decide whether the start page should show. Returns true when it is holding the screen.
+    async function ccTrialMaybeStart(session){
+      var pend=ccTrialGetPending();
+      var meta=(session && session.user && session.user.user_metadata) || {};
+      var code=ccTrialCodeFromUrl() || (pend && pend.code) || meta.trial_code || '';
+      if(!code) return false;
+      var skipped=false; try{ skipped = sessionStorage.getItem(CC_TRIAL_SKIP)==='1'; }catch(e){}
+      if(skipped && !ccTrialCodeFromUrl()) return false;
+      var st=null;
+      try{ var r=await sb.rpc('cc_access_state'); if(r.error) return false; st=r.data; }catch(e){ return false; }
+      if(!st || st.paid || st.trial_active || st.trial_used){ ccTrialClearPending(); return false; }
+      var first=(pend && pend.first) || meta.first_name || '';
+      var h=ccTrialEl('ccTrialHello'); if(h) h.textContent = first ? (', ' + first) : '';
+      window.__ccTrialCode=code;
+      ccTrialPane('Start');
+      return true;
+    }
+    function ccTrialEnterApp(){
+      ccTrialPane(null);
+      initSupabase();
+    }
+    function ccTrialRefuse(reason){
+      var head='This free day has already been used';
+      var body='The free day is one per person and per device. You can keep going with the 7-day free trial on the monthly plan.';
+      if(reason==='blocked_domain'){ head='That email can’t be used for the free day'; body='Temporary inboxes aren’t accepted. You can still start the 7-day free trial on the monthly plan.'; }
+      else if(reason==='bad_code'){ head='This free-day link is no longer active'; body='You can still start the 7-day free trial on the monthly plan.'; }
+      else if(reason==='no_device'){ head='We couldn’t start the free day in this browser'; body='Please open the link in Safari or Chrome and try again, or start the 7-day free trial on the monthly plan.'; }
+      var a=ccTrialEl('ccTrialNoHead'), b=ccTrialEl('ccTrialNoBody'); if(a) a.textContent=head; if(b) b.textContent=body;
+      ccTrialClearPending();
+      ccTrialPane('No');
+    }
+    async function ccTrialStart(){
+      ccEnsureSb();
+      var btn=ccTrialEl('ccTrialStart'); if(btn){ btn.disabled=true; btn.textContent='Starting…'; }
+      function reset(){ if(btn){ btn.disabled=false; btn.textContent='Start my 24 hours'; } }
+      try{
+        var pend=ccTrialGetPending()||{};
+        var code=window.__ccTrialCode || ccTrialCodeFromUrl() || pend.code || '';
+        var dev=await ccTrialDevice();
+        var r=await sb.rpc('redeem_trial',{ p_code: code, p_device_id: dev.id, p_fp_a: dev.a, p_fp_b: dev.b, p_first: pend.first||null, p_last: pend.last||null });
+        if(r.error){ ccTrialMsg('ccTrialStartMsg','Could not start your free day. Please try again.'); reset(); return; }
+        var out=r.data||{};
+        if(out.ok){ ccTrialClearPending(); ccTrialEnterApp(); return; }
+        if(out.reason==='verify_email'){
+          // Signed in with a password: prove the email with a link first.
+          try{
+            var s=await sb.auth.getSession(); var em=s && s.data && s.data.session ? s.data.session.user.email : '';
+            if(em){ await sb.auth.signInWithOtp({ email: em, options: { shouldCreateUser: false, emailRedirectTo: ccTrialLinkUrl(code) } }); ccTrialSetPending({ code: code, first: pend.first||'', last: pend.last||'', email: em, sent: Date.now() }); var st=ccTrialEl('ccTrialSentTo'); if(st) st.textContent=em; ccTrialPane('Sent'); return; }
+          }catch(e){}
+          ccTrialMsg('ccTrialStartMsg','Please open the link we emailed you to start your free day.'); reset(); return;
+        }
+        if(out.reason==='not_signed_in'){ ccTrialPane('Email'); reset(); return; }
+        ccTrialRefuse(out.reason||'used');
+      }catch(e){ ccTrialMsg('ccTrialStartMsg','Network error. Please try again.'); reset(); }
+    }
+
+    // ---- device signals: a saved device ID plus two independent fingerprints ----
+    async function ccTrialHash(str){
+      try{
+        if(window.crypto && crypto.subtle && window.TextEncoder){
+          var buf=await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+          return Array.prototype.map.call(new Uint8Array(buf), function(b){ return ('0'+b.toString(16)).slice(-2); }).join('');
+        }
+      }catch(e){}
+      var h1=0x811c9dc5, h2=0x01000193, out='';
+      for(var k=0;k<4;k++){ for(var i=0;i<str.length;i++){ h1^=str.charCodeAt(i)+k; h1=Math.imul(h1,16777619); h2^=h1>>>((i+k)%13); h2=Math.imul(h2,2246822519); } out+=('0000000'+(h1>>>0).toString(16)).slice(-8)+('0000000'+(h2>>>0).toString(16)).slice(-8); }
+      return out;
+    }
+    function ccTrialDeviceId(){
+      var id='';
+      try{ id=localStorage.getItem(CC_DEVICE_KEY)||''; }catch(e){}
+      if(!id){ try{ var m=document.cookie.match(/(?:^|;\s*)cc_did=([a-f0-9]{32})/); if(m) id=m[1]; }catch(e){} }
+      if(!/^[a-f0-9]{32}$/.test(id)){
+        var a=new Uint8Array(16);
+        try{ crypto.getRandomValues(a); }catch(e){ for(var i=0;i<16;i++) a[i]=Math.floor(Math.random()*256); }
+        id=Array.prototype.map.call(a, function(b){ return ('0'+b.toString(16)).slice(-2); }).join('');
+      }
+      try{ localStorage.setItem(CC_DEVICE_KEY, id); }catch(e){}
+      try{ document.cookie='cc_did='+id+';path=/;max-age=63072000;SameSite=Lax'; }catch(e){}
+      return id;
+    }
+    function ccTrialHardware(){
+      var n=navigator, sc=window.screen||{}, parts=[];
+      function add(k,v){ parts.push(k+'='+(v===undefined||v===null?'':v)); }
+      add('sw',Math.max(sc.width||0,sc.height||0)); add('sh',Math.min(sc.width||0,sc.height||0));
+      add('cd',sc.colorDepth); add('dpr',window.devicePixelRatio);
+      add('hc',n.hardwareConcurrency); add('dm',n.deviceMemory); add('tp',n.maxTouchPoints);
+      add('pf',n.platform); add('lang',(n.languages||[n.language]).join(','));
+      try{ add('tz',Intl.DateTimeFormat().resolvedOptions().timeZone); }catch(e){ add('tz',''); }
+      try{
+        var c=document.createElement('canvas'); var gl=c.getContext('webgl')||c.getContext('experimental-webgl');
+        if(gl){ var dbg=gl.getExtension('WEBGL_debug_renderer_info');
+          add('glv', dbg ? gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR));
+          add('glr', dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+          add('glt', gl.getParameter(gl.MAX_TEXTURE_SIZE)); }
+      }catch(e){ add('gl','x'); }
+      return parts.join('|');
+    }
+    function ccTrialRender(){
+      var parts=[];
+      try{
+        var c=document.createElement('canvas'); c.width=280; c.height=70; var x=c.getContext('2d');
+        x.textBaseline='top'; x.font='16px Arial'; x.fillStyle='#f60'; x.fillRect(110,2,70,24);
+        x.fillStyle='#069'; x.fillText('Currency Comps ★ Fr.1180 $20', 2, 14);
+        x.font='italic 15px Georgia'; x.fillStyle='rgba(102,204,0,0.7)'; x.fillText('Series of 1905 ½ éñ', 6, 38);
+        x.globalCompositeOperation='multiply'; x.fillStyle='rgb(255,0,255)'; x.beginPath(); x.arc(40,40,26,0,Math.PI*2,true); x.closePath(); x.fill();
+        x.fillStyle='rgb(0,255,255)'; x.beginPath(); x.arc(72,40,26,0,Math.PI*2,true); x.closePath(); x.fill();
+        parts.push(c.toDataURL());
+      }catch(e){ parts.push('cv:x'); }
+      try{
+        var s=document.createElement('span'); s.style.cssText='position:absolute;left:-9999px;top:-9999px;font-size:72px;white-space:nowrap;visibility:hidden;'; s.textContent='mmmMMMwwwlli10Oo@#$';
+        document.body.appendChild(s);
+        ['monospace','serif','sans-serif','Helvetica Neue','Segoe UI','Roboto','Georgia','Courier New','Menlo','Tahoma'].forEach(function(f){ s.style.fontFamily="'"+f+"',monospace"; parts.push(f+':'+s.offsetWidth+'x'+s.offsetHeight); });
+        document.body.removeChild(s);
+      }catch(e){ parts.push('ft:x'); }
+      try{
+        var c2=document.createElement('canvas'); var gl=c2.getContext('webgl')||c2.getContext('experimental-webgl');
+        if(gl){ parts.push((gl.getSupportedExtensions()||[]).join(','));
+          var sp=gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT); parts.push(sp ? (sp.rangeMin+','+sp.rangeMax+','+sp.precision) : '');
+          parts.push(String(gl.getParameter(gl.ALIASED_LINE_WIDTH_RANGE))+'/'+String(gl.getParameter(gl.MAX_VIEWPORT_DIMS))); }
+      }catch(e){ parts.push('gl:x'); }
+      return parts.join('|');
+    }
+    async function ccTrialDevice(){
+      return { id: ccTrialDeviceId(), a: await ccTrialHash('a|'+ccTrialHardware()), b: await ccTrialHash('b|'+ccTrialRender()) };
+    }
+
+    // ---- countdown banner and end-of-trial plans screen ----
+    function ccTrialLeft(ms){
+      var m=Math.max(0, Math.floor(ms/60000)), h=Math.floor(m/60); m=m%60;
+      return h>0 ? (h+'h '+m+'m') : (m+'m');
+    }
+    function ccTrialPaint(st){
+      var bar=ccTrialEl('ccTrialBanner'), txt=ccTrialEl('ccTrialBannerText');
+      var title=ccTrialEl('ccpw-title'), sub=ccTrialEl('ccpw-sub'), amt=ccTrialEl('ccpw-annual-amt'), note=ccTrialEl('ccpw-annual-note'), abtn=ccTrialEl('ccTrialBannerAnnual');
+      if(!st || st.paid || !st.trial_used || (typeof MODE!=='undefined' && MODE!=='currency')){ if(bar) bar.style.display='none'; return; }
+      var now=Date.now()+ccTrialSkew;
+      var exp=st.trial_expires_at ? Date.parse(st.trial_expires_at) : 0;
+      var offer=st.offer_until ? Date.parse(st.offer_until) : 0;
+      var offerOn = offer>now;
+      if(abtn) abtn.style.display = offerOn ? '' : 'none';
+      if(exp>now){
+        if(bar) bar.style.display='flex';
+        if(txt) txt.textContent='Free trial: '+ccTrialLeft(exp-now)+' left.';
+      } else {
+        if(bar) bar.style.display = offerOn ? 'flex' : 'none';
+        if(txt) txt.textContent='Your free day has ended.' + (offerOn ? ' Annual offer ends in '+ccTrialLeft(offer-now)+'.' : '');
+        if(title) title.textContent='Your free day has ended';
+        if(sub) sub.textContent = offerOn
+          ? 'Keep full access: start the 7-day free trial on the monthly plan, or take a year for $229 while the offer lasts.'
+          : 'Keep full access: start the 7-day free trial on the monthly plan, or subscribe annually.';
+        if(!ccTrialEnded){ ccTrialEnded=true; try{ if(typeof doSearch==='function') doSearch(); }catch(e){} }
+      }
+      if(amt && note){
+        if(offerOn){ amt.innerHTML='$229<small> first year</small>'; note.textContent='Save $41 today. Free-day offer ends in '+ccTrialLeft(offer-now)+'.'; }
+        else if(/229/.test(amt.textContent||'')){ amt.innerHTML='$270<small>/yr</small>'; note.textContent='Save $29 a year vs. monthly'; }
+      }
+    }
+    window.ccTrialSync=function(st){
+      try{
+        window.ccAccessState=st;
+        if(st && st.now){ ccTrialSkew = Date.parse(st.now) - Date.now(); }
+        if(st && st.trial_active) ccTrialEnded=false;
+        ccTrialPaint(st);
+        if(st && st.trial_used && !st.paid && !ccTrialTimer){ ccTrialTimer=setInterval(function(){ ccTrialPaint(window.ccAccessState); }, 30000); }
+      }catch(e){}
+    };
+    async function ccDoMagic(){
+      ccEnsureSb();
+      var email=((document.getElementById('authEmail')||{}).value||'').trim();
+      if(!email){ showAuthErr('Enter your email first.'); return; }
+      try{
+        var r=await sb.auth.signInWithOtp({ email: email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
+        if(r && r.error){ showAuthErr(/not allowed|not found|signups/i.test(r.error.message||'') ? 'No account found for that email.' : (r.error.message||'Could not send the link.')); return; }
+        showAuthErr('Sign-in link sent. Check your email.', true);
+      }catch(e){ showAuthErr('Network error. Please try again.'); }
+    }
+    function ccTrialWire(){
+      var on=function(id, fn){ var e=ccTrialEl(id); if(e) e.addEventListener('click', function(ev){ ev.preventDefault(); fn(); }); };
+      on('ccTrialSend', ccTrialSend);
+      on('ccTrialStart', ccTrialStart);
+      on('ccTrialResend', function(){ ccTrialSetPending({ code: ccTrialCodeFromUrl() || ((ccTrialGetPending()||{}).code) || '' }); ccTrialMsg('ccTrialEmailMsg',''); ccTrialPane('Email'); });
+      on('ccTrialToSignIn', function(){ ccTrialPane(null); var g=ccTrialEl('authGate'); if(g) g.style.display='flex'; });
+      on('ccTrialLater', function(){ ccTrialMsg('ccTrialStartMsg','No problem. Come back to this page whenever you’re ready; nothing has started.', true); });
+      on('ccTrialSkip', function(){ try{ sessionStorage.setItem(CC_TRIAL_SKIP,'1'); }catch(e){} ccTrialClearPending(); ccTrialEnterApp(); });
+      on('ccTrialNoPlans', function(){ try{ sessionStorage.setItem(CC_TRIAL_SKIP,'1'); }catch(e){} ccTrialEnterApp(); });
+      on('ccTrialBannerMonthly', function(){ var b=ccTrialEl('cc-subscribe-btn'); if(b) b.click(); });
+      on('ccTrialBannerAnnual', function(){ var b=ccTrialEl('cc-subscribe-btn-annual'); if(b) b.click(); });
+      var em=ccTrialEl('ccTrialEmail'); if(em) em.addEventListener('keydown', function(e){ if(e.key==='Enter') ccTrialSend(); });
+    }
+    ccTrialWire();
+
     ccWireAuth();
 
 
@@ -1598,8 +1920,8 @@ function logSearch(resultCount) {
       @media (max-width:640px){#cc-paywall .ccpw-grid{grid-template-columns:1fr}}
     </style>
     <div class="ccpw-head">
-      <h3>A subscription is required to view comps data</h3>
-      <p>Full access to every source, filter and estimate. Start monthly with a 7-day free trial &mdash; cancel anytime.</p>
+      <h3 id="ccpw-title">A subscription is required to view comps data</h3>
+      <p id="ccpw-sub">Full access to every source, filter and estimate. Start monthly with a 7-day free trial &mdash; cancel anytime.</p>
     </div>
     <div class="ccpw-grid">
       <div class="ccpw-plan">
@@ -1617,8 +1939,8 @@ function logSearch(resultCount) {
       <div class="ccpw-plan ccpw-feature">
         <span class="ccpw-badge">Best value</span>
         <h4>Annual</h4>
-        <div class="ccpw-amt">$270<small>/yr</small></div>
-        <div class="ccpw-note">Save $29 a year vs. monthly</div>
+        <div class="ccpw-amt" id="ccpw-annual-amt">$270<small>/yr</small></div>
+        <div class="ccpw-note" id="ccpw-annual-note">Save $29 a year vs. monthly</div>
         <ul>
           <li>Everything in Monthly</li>
           <li>More than a month free, effectively</li>
