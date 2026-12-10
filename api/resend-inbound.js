@@ -8,7 +8,8 @@
 // original sender set as Reply-To, so answering the copy answers the customer.
 //
 // All secrets come from Vercel environment variables:
-//   RESEND_API_KEY         Resend key that can read received mail and send
+//   RESEND_FORWARD_API_KEY full-access Resend key (reads received mail, sends);
+//                          falls back to RESEND_API_KEY when absent
 //   RESEND_WEBHOOK_SECRET  optional; signing secret of the Resend webhook.
 //                          When absent, the function looks it up in Resend
 //                          (the webhook whose address ends in this file's
@@ -112,7 +113,9 @@ async function handler(req, res) {
     return res.status(405).json({ error: "Method not allowed" });
   }
 
-  const apiKey = process.env.RESEND_API_KEY;
+  // The forwarding key needs full access (it reads received mail); the plain
+  // RESEND_API_KEY set by Resend's Vercel connection can only send.
+  const apiKey = process.env.RESEND_FORWARD_API_KEY || process.env.RESEND_API_KEY;
   if (!apiKey) {
     return res.status(500).json({ error: "Reply forwarding is not configured" });
   }
