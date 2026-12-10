@@ -95,6 +95,10 @@ function $(id){return document.getElementById(id)}
 function toggleTheme(){document.body.classList.toggle('light');try{localStorage.setItem('cc_theme',document.body.classList.contains('light')?'light':'dark')}catch(e){}}
 try{if(localStorage.getItem('cc_theme')==='light')document.body.classList.add('light')}catch(e){}
 
+/* ---------- usage log (never affects the page) ---------- */
+function vSession(){try{var k='vault_session',v=sessionStorage.getItem(k);if(!v){v=(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random());sessionStorage.setItem(k,v)}return v}catch(e){return null}}
+function vlog(event,detail,setId,colId){try{sb.from('vault_log').insert({session_id:vSession(),event:event,set_id:setId||null,collection_id:colId||null,detail:detail||null}).then(null,function(){})}catch(e){}}
+
 /* ---------- sign in ---------- */
 function renderAuth(msg){
   var m=S.authMode;
@@ -119,8 +123,8 @@ async function doAuth(){
     if(m==='reset'){var r1=await sb.auth.resetPasswordForEmail(em,{redirectTo:location.origin+location.pathname});if(r1.error)throw r1.error;err.className='ok';err.textContent='Check your email for a reset link.';return}
     if(!pw)throw new Error('Enter your password.');
     if(m==='up'){var r2=await sb.auth.signUp({email:em,password:pw,options:{emailRedirectTo:location.origin+location.pathname}});if(r2.error)throw r2.error;
-      if(!r2.data.session){err.className='ok';err.textContent='Check your email to confirm your account, then sign in.';return}}
-    else{var r3=await sb.auth.signInWithPassword({email:em,password:pw});if(r3.error)throw r3.error}
+      vlog('sign_up');if(!r2.data.session){err.className='ok';err.textContent='Check your email to confirm your account, then sign in.';return}}
+    else{var r3=await sb.auth.signInWithPassword({email:em,password:pw});if(r3.error)throw r3.error;vlog('sign_in')}
     await boot();
   }catch(e){err.className='err';err.textContent=(e&&e.message)||'Something went wrong.'}
   finally{b.disabled=false}
@@ -128,7 +132,7 @@ async function doAuth(){
 async function signOut(){await sb.auth.signOut();S.user=null;S.cols=[];$('outBtn').classList.add('hide');S.authMode='in';renderAuth()}
 
 /* ---------- data ---------- */
-async function loadSets(){if(S.sets)return;var r=await sb.from('vault_sets').select('id,category,section,kind,name,sort').order('sort');if(r.error)throw r.error;S.sets=r.data}
+async function loadSets(){if(S.sets)return;var r=await sb.from('vault_sets').select('id,category,section,kind,name,sort').order('sort');if(r.error)throw r.error;S.sets=r.data.sort(function(a,b){return a.category<b.category?-1:a.category>b.category?1:a.sort-b.sort})}
 async function loadCols(){
   var r=await sb.from('vault_collections').select('id,name,set_id,created_at').order('created_at',{ascending:false});if(r.error)throw r.error;S.cols=r.data;
   var p=await sb.from('vault_set_progress').select('collection_id,slots_total,slots_filled');S.prog={};(p.data||[]).forEach(function(x){S.prog[x.collection_id]=x});
@@ -137,15 +141,16 @@ async function loadCols(){
 function setById(id){return (S.sets||[]).find(function(s){return s.id===id})}
 async function loadSlots(setId){
   var out=[],from=0;
-  while(true){var r=await sb.from('vault_slots').select('id,position,label,star,vault_slot_accepts(catalog_row_id)').eq('set_id',setId).order('position').range(from,from+999);
+  while(true){var r=await sb.from('vault_slots').select('id,position,label,star,block,vault_slot_accepts(catalog_row_id)').eq('set_id',setId).order('position').range(from,from+999);
     if(r.error)throw r.error;out=out.concat(r.data);if(r.data.length<1000)break;from+=1000}
-  return out.map(function(s){return{id:s.id,pos:s.position,label:s.label,star:s.star,acc:s.vault_slot_accepts.map(function(a){return a.catalog_row_id})}});
+  return out.map(function(s){return{id:s.id,pos:s.position,label:s.label,star:s.star,block:s.block,acc:s.vault_slot_accepts.map(function(a){return a.catalog_row_id})}});
 }
 async function loadItems(colId){var r=await sb.from('vault_items').select('*').eq('collection_id',colId).order('created_at');if(r.error)throw r.error;return r.data}
-function ownedBy(slot,items){return items.filter(function(i){return i.is_star===slot.star&&slot.acc.indexOf(i.catalog_row_id)>=0})}
+function serialBlock(i){var s=String(i.serial||'').toUpperCase().replace(/[^A-Z0-9*]/g,'');if(!s)return '';var last=s.replace(/\*+$/,'').slice(-1);if(!/[A-Z]/.test(last))return '';if(i.is_star||s[0]==='*')return '*'+last;return /[A-Z]/.test(s[0])?s[0]+last:''}
+function ownedBy(slot,items){return items.filter(function(i){return i.is_star===slot.star&&slot.acc.indexOf(i.catalog_row_id)>=0&&(!slot.block||serialBlock(i)===slot.block)})}
 
 /* ---------- views ---------- */
-function go(v,arg){S.view=v;if(v==='col')S.colId=arg;render()}
+function go(v,arg){S.view=v;if(v==='col'){S.colId=arg;S.slotFilter='all'}render()}
 async function render(){
   if(!S.user)return renderAuth();
   try{
@@ -165,7 +170,7 @@ function renderHome(){
     h+='<div id="setlist"></div>';
   }
   app.innerHTML=h;
-  if(S.tab==='sets'){$('sf').addEventListener('input',function(){S.setFilter=this.value;drawSets()});drawSets()}
+  if(S.tab==='sets'){var lt;$('sf').addEventListener('input',function(){S.setFilter=this.value;drawSets();clearTimeout(lt);var q=this.value.trim();if(q.length>=2)lt=setTimeout(function(){vlog('set_search',{query:q,results:document.querySelectorAll('#setlist .card').length})},1500)});drawSets()}
 }
 function drawSets(){
   var q=S.setFilter.toLowerCase().trim(),h='',last='';
@@ -181,20 +186,20 @@ function newCol(setId){
     '<div class="err" id="cerr"></div><div class="acts"><button class="btn" id="csave" onclick="saveCol('+(setId||'null')+')">Create</button><button class="btn sec" onclick="closeModal()">Cancel</button></div>');
   $('cn').focus();
 }
-function startSet(id){newCol(id)}
+function startSet(id){vlog('set_opened',null,id);newCol(id)}
 async function saveCol(setId){
   var n=$('cn').value.trim();if(!n){$('cerr').textContent='Give it a name.';return}
   $('csave').disabled=true;
   var r=await sb.from('vault_collections').insert({name:n,set_id:setId}).select('id').single();
   if(r.error){$('cerr').textContent=r.error.message;$('csave').disabled=false;return}
-  closeModal();S.tab='cols';go('col',r.data.id);
+  vlog('collection_started',{own_group:!setId},setId,r.data.id);closeModal();S.tab='cols';go('col',r.data.id);
 }
 async function renderCol(){
   app.innerHTML='<div class="empty">Loading…</div>';
   await loadSets();
   var r=await sb.from('vault_collections').select('*').eq('id',S.colId).single();if(r.error){go('home');return}
   var c=S.col=r.data;S.items=await loadItems(c.id);
-  S.slots=c.set_id?await loadSlots(c.set_id):null;
+  S.slots=c.set_id?await loadSlots(c.set_id):null;vlog('collection_viewed',{notes:S.items.length},c.set_id,c.id);
   drawCol();
 }
 function drawCol(){
@@ -231,7 +236,7 @@ function editCol(){
 }
 async function saveColName(){var n=$('en').value.trim();if(!n)return;var r=await sb.from('vault_collections').update({name:n,updated_at:new Date().toISOString()}).eq('id',S.col.id);if(r.error){$('eerr').textContent=r.error.message;return}S.col.name=n;closeModal();drawCol()}
 async function delCol(){var b=$('delc');if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again to delete it and its '+S.items.length+' note'+(S.items.length===1?'':'s');return}
-  var r=await sb.from('vault_collections').delete().eq('id',S.col.id);if(r.error){$('eerr').textContent=r.error.message;return}closeModal();go('home')}
+  var r=await sb.from('vault_collections').delete().eq('id',S.col.id);if(r.error){$('eerr').textContent=r.error.message;return}vlog('collection_deleted',{notes:S.items.length},S.col.set_id,S.col.id);closeModal();go('home')}
 
 /* ---------- notes ---------- */
 var N={};
@@ -242,7 +247,7 @@ async function addNote(slotId,itemId){
   modal('<h2>'+(it?'Edit note':'Add a note')+'</h2>'+(s?'<p class="m">'+esc(s.label)+'</p>':'')+
    '<label>Catalog number</label><input class="in" id="nq" placeholder="e.g. 1700, 273, CT-12" autocomplete="off" value="'+esc(N.catNum||'')+'"><div class="pick hide" id="npick"></div>'+
    '<div class="g2"><div><label>Charter number (Nationals)</label><input class="in" id="nch" inputmode="numeric" value="'+v('charter_number')+'"></div><div><label>Star / replacement</label><select class="in" id="nst"><option value="0">No</option><option value="1"'+((it?it.is_star:s&&s.star)?' selected':'')+'>Yes</option></select></div></div>'+
-   '<label>Serial number</label><input class="in" id="nse" value="'+v('serial')+'">'+
+   '<label>Serial number</label><input class="in" id="nse" placeholder="'+(s&&s.block?'Block '+esc(s.block)+(s.block[0]==='*'?' · e.g. *12345678'+esc(s.block[1]):' · e.g. '+esc(s.block[0])+'12345678'+esc(s.block[1])):'')+'" value="'+v('serial')+'">'+(s&&s.block?'<div class="m" style="margin-top:4px">Fills this slot once the serial is entered.</div>':'')+
    '<div class="g2"><div><label>Grading company</label><select class="in" id="ngr">'+['','PMG','PCGS Banknote','CGA','Raw','Other'].map(function(g){return '<option'+((it&&it.grader===g)?' selected':'')+'>'+g+'</option>'}).join('')+'</select></div><div><label>Grade</label><input class="in" id="ngd" placeholder="e.g. 64 EPQ" value="'+v('grade')+'"></div></div>'+
    '<label>Cert number</label><input class="in" id="nce" value="'+v('cert_number')+'">'+
    '<div class="g2"><div><label>Price paid ($)</label><input class="in" id="npp" inputmode="decimal" value="'+v('price_paid')+'"></div><div><label>Date bought</label><input class="in" id="ndb" type="date" value="'+v('date_bought')+'"></div></div>'+
@@ -256,7 +261,7 @@ async function addNote(slotId,itemId){
 async function lookup(){
   var q=$('nq').value.trim();if(!q){$('npick').classList.add('hide');return}
   var r=await sb.from('catalog_master').select('row_id,fr_number,denomination,series_designation,series_year,type').neq('status','invalid').ilike('fr_number',q.replace(/^fr\.?\s*/i,'')+'%').order('fr_number').limit(25);
-  showPick(r.data||[]);
+  showPick(r.data||[]);vlog('catalog_lookup',{query:q,results:(r.data||[]).length},S.col&&S.col.set_id,S.col&&S.col.id);
 }
 function catText(c){return c.fr_number+' · '+[c.denomination,c.series_designation||c.series_year,c.type].filter(Boolean).join(' ')}
 function showPick(list){
@@ -274,6 +279,7 @@ async function saveNote(){
   $('nsave').disabled=true;
   var r=N.item?await sb.from('vault_items').update(Object.assign(d,{updated_at:new Date().toISOString()})).eq('id',N.item.id):await sb.from('vault_items').insert(d);
   if(r.error){e.textContent=r.error.message;$('nsave').disabled=false;return}
+  vlog(N.item?'note_edited':'note_added',{catalog_number:d.catalog_number,charter:d.charter_number,star:d.is_star,grader:d.grader,grade:d.grade,from_slot:!!N.slot},S.col.set_id,S.col.id);
   closeModal();S.items=await loadItems(S.col.id);drawCol();
 }
 function showNote(id){
@@ -284,7 +290,7 @@ function showNote(id){
    '<div class="err" id="derr"></div><div class="acts"><button class="btn" onclick="closeModal();addNote(null,\''+i.id+'\')">Edit</button><button class="btn sec" onclick="closeModal()">Close</button><button class="btn red" id="deln" onclick="delNote(\''+i.id+'\')">Delete</button></div>');
 }
 async function delNote(id){var b=$('deln');if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again to delete';return}
-  var r=await sb.from('vault_items').delete().eq('id',id);if(r.error){$('derr').textContent=r.error.message;return}closeModal();S.items=await loadItems(S.col.id);drawCol()}
+  var gone=S.items.find(function(x){return x.id===id})||{};var r=await sb.from('vault_items').delete().eq('id',id);if(r.error){$('derr').textContent=r.error.message;return}vlog('note_deleted',{catalog_number:gone.catalog_number||null},S.col.set_id,S.col.id);closeModal();S.items=await loadItems(S.col.id);drawCol()}
 
 /* ---------- modal ---------- */
 function modal(h){$('modal').innerHTML='<div class="mask" onclick="if(event.target===this)closeModal()"><div class="sheet">'+h+'</div></div>'}
