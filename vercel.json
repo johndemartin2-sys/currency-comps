@@ -1,5 +1,5 @@
 {
-  "rewrites": [
-    { "source": "/", "has": [{ "type": "host", "value": "registry.currencycomps.com" }], "destination": "/registry.html" }
+  "routes": [
+    { "src": "/", "has": [{ "type": "host", "value": "registry.currencycomps.com" }], "dest": "/registry.html" }
   ]
 }
