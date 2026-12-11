@@ -82,6 +82,11 @@ label{display:block;font-size:12px;color:var(--text2);font-weight:600;margin-top
 .tile .tm{padding:0 10px 10px;font-size:12px;color:var(--muted);margin-top:-6px}
 .thumb{width:72px;flex:none;aspect-ratio:2.35/1;border-radius:6px;overflow:hidden;background:var(--surface3);display:flex;align-items:center;justify-content:center}
 .thumb img{width:100%;height:100%;object-fit:cover;object-position:top}.thumb b{font-size:13px;color:var(--gold)}
+.phs{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px}
+.phbox{border:1px dashed var(--border-hi);border-radius:10px;aspect-ratio:2.35/1;display:flex;align-items:center;justify-content:center;flex-direction:column;cursor:pointer;overflow:hidden;position:relative;color:var(--muted);font-size:13px;background:var(--surface2)}
+.phbox img{width:100%;height:100%;object-fit:cover}.phbox .x{position:absolute;top:4px;right:6px;background:#000a;color:#fff;border-radius:10px;padding:0 7px;font-size:12px}
+.nphotos{display:grid;grid-template-columns:1fr;gap:8px;margin-bottom:12px}.nphotos img{width:100%;border-radius:10px;border:1px solid var(--border)}
+.sthumb{width:44px;height:19px;object-fit:cover;border-radius:3px;vertical-align:middle;margin-right:6px;border:1px solid var(--border)}
 .credit{font-size:11px;color:var(--muted);margin-top:22px;text-align:center}
 .crumbs{font-size:13px;margin:4px 0 12px}.crumbs a{color:var(--gold);cursor:pointer}
 @media(max-width:520px){.brand span{display:none}.brand h1{font-size:19px}.hdr{padding:10px 14px}.ib{padding:6px 8px}}
@@ -160,7 +165,29 @@ async function loadSlots(setId){
     if(r.error)throw r.error;out=out.concat(r.data);if(r.data.length<1000)break;from+=1000}
   return out.map(function(s){return{id:s.id,pos:s.position,label:s.label,star:s.star,block:s.block,acc:s.vault_slot_accepts.map(function(a){return {r:a.catalog_row_id,s:a.star}})}});
 }
-async function loadItems(colId){var r=await sb.from('vault_items').select('*').eq('collection_id',colId).order('created_at');if(r.error)throw r.error;return r.data}
+async function loadItemsRaw(colId){var r=await sb.from('vault_items').select('*').eq('collection_id',colId).order('created_at');if(r.error)throw r.error;return r.data}
+async function loadItems(colId){var it=await loadItemsRaw(colId);await loadPhotos(it);return it}
+S.ph={};
+async function loadPhotos(items){S.ph={};if(!S.ent||!S.ent.photos||!items.length)return;
+  var r=await sb.from('vault_photos').select('item_id,side,path').in('item_id',items.map(function(x){return x.id}));if(r.error||!r.data.length)return;
+  var u=await sb.storage.from('vault-photos').createSignedUrls(r.data.map(function(x){return x.path}),3600);var m={};(u.data||[]).forEach(function(x){m[x.path]=x.signedUrl});
+  r.data.forEach(function(x){(S.ph[x.item_id]=S.ph[x.item_id]||{})[x.side]={url:m[x.path],path:x.path}})}
+async function loadEnt(){S.ent={photos:false,camera:false};try{var a=await sb.rpc('has_entitlement',{p_product:'vault_photos'}),b=await sb.rpc('has_entitlement',{p_product:'vault_camera'});S.ent.photos=a.data===true;S.ent.camera=b.data===true}catch(e){}}
+function shrink(file){return new Promise(function(res,rej){var img=new Image(),url=URL.createObjectURL(file);img.onload=function(){var max=1600,w=img.naturalWidth,h=img.naturalHeight,k=Math.min(1,max/Math.max(w,h));
+  var c=document.createElement('canvas');c.width=Math.round(w*k);c.height=Math.round(h*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);
+  var q=0.85;(function go(){c.toBlob(function(b){if(!b)return rej(new Error('Could not read that photo.'));if(b.size>500000&&q>0.45){q-=0.1;go()}else res(b)},'image/jpeg',q)})()};
+  img.onerror=function(){rej(new Error('Could not read that photo.'))};img.src=url})}
+async function putPhoto(itemId,side,blob){var path=S.user.id+'/'+itemId+'/'+side+'-'+Date.now()+'.jpg';
+  var up=await sb.storage.from('vault-photos').upload(path,blob,{contentType:'image/jpeg'});if(up.error)throw up.error;
+  var old=S.ph[itemId]&&S.ph[itemId][side];
+  var r=await sb.from('vault_photos').upsert({item_id:itemId,side:side,path:path,bytes:blob.size},{onConflict:'item_id,side'});if(r.error)throw r.error;
+  if(old&&old.path)await sb.storage.from('vault-photos').remove([old.path])}
+async function dropPhoto(itemId,side){var old=S.ph[itemId]&&S.ph[itemId][side];if(!old)return;await sb.from('vault_photos').delete().eq('item_id',itemId).eq('side',side);await sb.storage.from('vault-photos').remove([old.path])}
+function photoPicker(it){if(!S.ent||!S.ent.photos)return '<p class="m" style="margin-top:12px">Photos come with the Collection plan.</p>';
+  var cur=it&&S.ph[it.id]||{};return '<label>Photos</label><div class="phs">'+['front','back'].map(function(sd){var u=cur[sd]&&cur[sd].url;
+    return '<div class="phbox" id="pb_'+sd+'" onclick="$(\'pf_'+sd+'\').click()">'+(u?'<img src="'+u+'"><span class="x" onclick="event.stopPropagation();N.remove[\''+sd+'\']=1;N.pending[\''+sd+'\']=null;this.parentNode.innerHTML=\''+(sd==='front'?'Front':'Back')+'\'">×</span>':(sd==='front'?'📷 Front':'📷 Back'))+'</div><input type="file" accept="image/*" id="pf_'+sd+'" class="hide" onchange="pickPhoto(\''+sd+'\',this)">'}).join('')+'</div>'}
+async function pickPhoto(side,inp){var f=inp.files&&inp.files[0];if(!f)return;var box=$('pb_'+side);box.textContent='Preparing…';
+  try{var b=await shrink(f);N.pending[side]=b;N.remove[side]=0;box.innerHTML='<img src="'+URL.createObjectURL(b)+'">'}catch(e){box.textContent=e.message}}
 function serialBlock(i){var s=String(i.serial||'').toUpperCase().replace(/[^A-Z0-9*]/g,'');if(!s)return '';var last=s.replace(/\*+$/,'').slice(-1);if(!/[A-Z]/.test(last))return '';if(i.is_star||s[0]==='*')return '*'+last;return /[A-Z]/.test(s[0])?s[0]+last:''}
 function ownedBy(slot,items){return items.filter(function(i){return slot.acc.some(function(a){return a.r===i.catalog_row_id&&a.s===!!i.is_star})&&(!slot.block||serialBlock(i)===slot.block)})}
 
@@ -275,7 +302,7 @@ function drawCol(){
     h+='<div class="card" style="margin-top:12px"><div class="row"><div class="t">'+own+' of '+tot+' filled</div><div class="m">'+(tot?Math.round(100*own/tot):0)+'%</div></div><div class="bar"><i style="width:'+(tot?100*own/tot:0)+'%"></i></div></div>';
     h+='<div class="chips">'+['all','missing','owned','stars'].map(function(f){return '<span class="chip'+(S.slotFilter===f?' on':'')+'" onclick="S.slotFilter=\''+f+'\';drawCol()">'+{all:'All',missing:'Missing',owned:'Owned',stars:'Stars'}[f]+'</span>'}).join('')+'<span class="chip" onclick="addNote()">+ Add a note</span></div>';
     var rows=S.slots.filter(function(s){var o=ownedBy(s,S.items).length;return S.slotFilter==='all'||(S.slotFilter==='missing'&&!o)||(S.slotFilter==='owned'&&o)||(S.slotFilter==='stars'&&s.star)});
-    h+='<div class="list">'+(rows.map(function(s){var o=ownedBy(s,S.items);return '<div class="slot'+(o.length?' own':'')+'" onclick="slotTap('+s.id+')"><span class="p">'+s.pos+'</span><span class="dot">'+(o.length?'✓':'')+'</span><span class="l">'+esc(s.label)+(o.length?'<div class="m">'+o.map(function(i){return esc(noteLine(i))}).join(' · ')+'</div>':'')+'</span></div>'}).join('')||'<div class="empty">Nothing here.</div>')+'</div>';
+    h+='<div class="list">'+(rows.map(function(s){var o=ownedBy(s,S.items);return '<div class="slot'+(o.length?' own':'')+'" onclick="slotTap('+s.id+')"><span class="p">'+s.pos+'</span><span class="dot">'+(o.length?'✓':'')+'</span><span class="l">'+esc(s.label)+(o.length?'<div class="m">'+o.map(function(i){var t=S.ph[i.id]&&S.ph[i.id].front;return (t?'<img class="sthumb" src="'+t.url+'">':'')+esc(noteLine(i))}).join(' · ')+'</div>':'')+'</span></div>'}).join('')||'<div class="empty">Nothing here.</div>')+'</div>';
     if(extra.length){h+='<div class="cat-h">Other notes in this collection</div>';extra.forEach(function(i){h+=noteCard(i)})}
   }else{
     h+='<div class="acts" style="margin:12px 0"><button class="btn" onclick="addNote()">+ Add a note</button></div>';
@@ -305,7 +332,7 @@ async function delCol(){var b=$('delc');if(!b.dataset.sure){b.dataset.sure=1;b.t
 var N={};
 async function addNote(slotId,itemId){
   var it=itemId?S.items.find(function(x){return x.id===itemId}):null,s=slotId?S.slots.find(function(x){return x.id===slotId}):null;
-  N={item:it,slot:s,rowId:it?it.catalog_row_id:null,catNum:it?it.catalog_number:'',choices:[]};
+  N={item:it,slot:s,rowId:it?it.catalog_row_id:null,catNum:it?it.catalog_number:'',choices:[],pending:{},remove:{}};
   var v=function(k){return esc(it&&it[k]!=null?it[k]:'')};
   modal('<h2>'+(it?'Edit note':'Add a note')+'</h2>'+(s?'<p class="m">'+esc(s.label)+'</p>':'')+
    '<label>Catalog number</label><input class="in" id="nq" placeholder="e.g. 1700, 273, CT-12" autocomplete="off" value="'+esc(N.catNum||'')+'"><div class="pick hide" id="npick"></div>'+
@@ -314,7 +341,7 @@ async function addNote(slotId,itemId){
    '<div class="g2"><div><label>Grading company</label><select class="in" id="ngr">'+['','PMG','PCGS Banknote','CGA','Raw','Other'].map(function(g){return '<option'+((it&&it.grader===g)?' selected':'')+'>'+g+'</option>'}).join('')+'</select></div><div><label>Grade</label><input class="in" id="ngd" placeholder="e.g. 64 EPQ" value="'+v('grade')+'"></div></div>'+
    '<label>Cert number</label><input class="in" id="nce" value="'+v('cert_number')+'">'+
    '<div class="g2"><div><label>Price paid ($)</label><input class="in" id="npp" inputmode="decimal" value="'+v('price_paid')+'"></div><div><label>Date bought</label><input class="in" id="ndb" type="date" value="'+v('date_bought')+'"></div></div>'+
-   '<label>Private notes</label><textarea class="in" id="nno" rows="3">'+v('private_notes')+'</textarea>'+
+   '<label>Private notes</label><textarea class="in" id="nno" rows="3">'+v('private_notes')+'</textarea>'+photoPicker(it)+
    '<div class="err" id="nerr"></div><div class="acts"><button class="btn" id="nsave" onclick="saveNote()">Save</button><button class="btn sec" onclick="closeModal()">Cancel</button></div>');
   var q=$('nq'),t;q.addEventListener('input',function(){N.rowId=null;clearTimeout(t);t=setTimeout(lookup,250)});
   if(s){var r=await sb.from('catalog_master').select('row_id,fr_number,denomination,series_designation,series_year,type').in('row_id',s.acc.map(function(a){return a.r}));
@@ -341,20 +368,24 @@ async function saveNote(){
   var d={collection_id:S.col.id,catalog_row_id:N.rowId,catalog_number:num||null,charter_number:$('nch').value.trim()||null,is_star:$('nst').value==='1',serial:$('nse').value.trim()||null,
     grader:$('ngr').value||null,grade:$('ngd').value.trim()||null,cert_number:$('nce').value.trim()||null,price_paid:pp?+pp:null,date_bought:$('ndb').value||null,private_notes:$('nno').value.trim()||null};
   $('nsave').disabled=true;
-  var r=N.item?await sb.from('vault_items').update(Object.assign(d,{updated_at:new Date().toISOString()})).eq('id',N.item.id):await sb.from('vault_items').insert(d);
+  var r=N.item?await sb.from('vault_items').update(Object.assign(d,{updated_at:new Date().toISOString()})).eq('id',N.item.id):await sb.from('vault_items').insert(d).select('id').single();
   if(r.error){e.textContent=r.error.message;$('nsave').disabled=false;return}
-  vlog(N.item?'note_edited':'note_added',{catalog_number:d.catalog_number,charter:d.charter_number,star:d.is_star,grader:d.grader,grade:d.grade,from_slot:!!N.slot},S.col.set_id,S.col.id);
+  var itemId=N.item?N.item.id:r.data.id,nph=0;
+  try{for(var sd of ['front','back']){if(N.pending[sd]){$('nsave').textContent='Saving photos…';await putPhoto(itemId,sd,N.pending[sd]);nph++}else if(N.remove[sd]&&N.item)await dropPhoto(itemId,sd)}}
+  catch(pe){e.textContent='Note saved, but a photo did not upload: '+(pe.message||pe);$('nsave').disabled=false;$('nsave').textContent='Save';N.item=N.item||{id:itemId};return}
+  vlog(N.item?'note_edited':'note_added',{catalog_number:d.catalog_number,charter:d.charter_number,star:d.is_star,grader:d.grader,grade:d.grade,from_slot:!!N.slot,photos:nph},S.col.set_id,S.col.id);
   closeModal();S.items=await loadItems(S.col.id);drawCol();
 }
 function showNote(id){
   var i=S.items.find(function(x){return x.id===id});if(!i)return;
   var rows=[['Catalog number',i.catalog_number],['Charter',i.charter_number],['Star',i.is_star?'Yes':'No'],['Serial',i.serial],['Grading company',i.grader],['Grade',i.grade],['Cert number',i.cert_number],
     ['Price paid',i.price_paid!=null?'$'+Number(i.price_paid).toLocaleString(undefined,{minimumFractionDigits:2}):''],['Date bought',i.date_bought],['Private notes',i.private_notes]].filter(function(r){return r[1]});
-  modal('<h2>'+esc(i.catalog_number||'Note')+(i.is_star?' ★':'')+'</h2><div class="kv">'+rows.map(function(r){return '<b>'+r[0]+'</b><span>'+esc(r[1])+'</span>'}).join('')+'</div>'+
+  var pp=S.ph[i.id]||{},imgs=['front','back'].filter(function(sd){return pp[sd]&&pp[sd].url}).map(function(sd){return '<a href="'+pp[sd].url+'" target="_blank"><img src="'+pp[sd].url+'" alt="'+sd+'"></a>'}).join('');
+  modal((imgs?'<div class="nphotos">'+imgs+'</div>':'')+'<h2>'+esc(i.catalog_number||'Note')+(i.is_star?' ★':'')+'</h2><div class="kv">'+rows.map(function(r){return '<b>'+r[0]+'</b><span>'+esc(r[1])+'</span>'}).join('')+'</div>'+
    '<div class="err" id="derr"></div><div class="acts"><button class="btn" onclick="closeModal();addNote(null,\''+i.id+'\')">Edit</button><button class="btn sec" onclick="closeModal()">Close</button><button class="btn red" id="deln" onclick="delNote(\''+i.id+'\')">Delete</button></div>');
 }
 async function delNote(id){var b=$('deln');if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again to delete';return}
-  var gone=S.items.find(function(x){return x.id===id})||{};var r=await sb.from('vault_items').delete().eq('id',id);if(r.error){$('derr').textContent=r.error.message;return}vlog('note_deleted',{catalog_number:gone.catalog_number||null},S.col.set_id,S.col.id);closeModal();S.items=await loadItems(S.col.id);drawCol()}
+  var gone=S.items.find(function(x){return x.id===id})||{};var gp=S.ph[id]||{},paths=['front','back'].filter(function(sd){return gp[sd]}).map(function(sd){return gp[sd].path});if(paths.length)await sb.storage.from('vault-photos').remove(paths);var r=await sb.from('vault_items').delete().eq('id',id);if(r.error){$('derr').textContent=r.error.message;return}vlog('note_deleted',{catalog_number:gone.catalog_number||null},S.col.set_id,S.col.id);closeModal();S.items=await loadItems(S.col.id);drawCol()}
 
 /* ---------- modal ---------- */
 function modal(h){$('modal').innerHTML='<div class="mask" onclick="if(event.target===this)closeModal()"><div class="sheet">'+h+'</div></div>'}
@@ -365,6 +396,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')closeModal()
 async function boot(){
   var r=await sb.auth.getSession();S.user=r.data.session&&r.data.session.user;
   $('outBtn').classList.toggle('hide',!S.user);
+  if(S.user)await loadEnt();
   render();
 }
 sb.auth.onAuthStateChange(function(ev,session){
