@@ -38,7 +38,7 @@ h2{font-family:var(--font-display);font-size:22px;margin-bottom:4px}
 .btn.sec{background:var(--surface2);color:var(--text);border:1px solid var(--border)}
 .btn.red{background:none;color:var(--red);border:1px solid var(--red)}
 .btn:disabled{opacity:.5;cursor:default}
-.in{width:100%;padding:11px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface2);margin-top:4px}
+.in{width:100%;padding:11px 12px;font-size:16px;border:1px solid var(--border);border-radius:10px;background:var(--surface2);margin-top:4px}
 .in:focus{outline:none;border-color:var(--gold-dim)}
 label{display:block;font-size:12px;color:var(--text2);font-weight:600;margin-top:12px}
 .g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -76,12 +76,12 @@ label{display:block;font-size:12px;color:var(--text2);font-weight:600;margin-top
 .tile{background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden;cursor:pointer;display:flex;flex-direction:column}
 .tile:hover{border-color:var(--gold-dim)}
 .tile .ph{aspect-ratio:2.35/1;background:var(--surface3);display:flex;align-items:center;justify-content:center;overflow:hidden}
-.tile .ph img{width:100%;height:100%;object-fit:cover;display:block}
+.tile .ph img{width:100%;height:100%;object-fit:cover;object-position:top;display:block}
 .tile .ph b{font-family:var(--font-display);font-size:26px;color:var(--gold)}
 .tile .tt{padding:8px 10px 10px;font-size:13px;font-weight:600;line-height:1.3}
 .tile .tm{padding:0 10px 10px;font-size:12px;color:var(--muted);margin-top:-6px}
 .thumb{width:72px;flex:none;aspect-ratio:2.35/1;border-radius:6px;overflow:hidden;background:var(--surface3);display:flex;align-items:center;justify-content:center}
-.thumb img{width:100%;height:100%;object-fit:cover}.thumb b{font-size:13px;color:var(--gold)}
+.thumb img{width:100%;height:100%;object-fit:cover;object-position:top}.thumb b{font-size:13px;color:var(--gold)}
 .credit{font-size:11px;color:var(--muted);margin-top:22px;text-align:center}
 .crumbs{font-size:13px;margin:4px 0 12px}.crumbs a{color:var(--gold);cursor:pointer}
 @media(max-width:520px){.brand span{display:none}.brand h1{font-size:19px}.hdr{padding:10px 14px}.ib{padding:6px 8px}}
@@ -207,17 +207,18 @@ function drawSets(){
     $('setlist').innerHTML=list.slice(0,150).map(setRow).join('')+(list.length>150?'<div class="m" style="text-align:center">Showing 150 of '+list.length+' — add a word to narrow it.</div>':'')||'<div class="empty">No sets match.</div>';return}
   var b=S.browse,cats={};S.sets.forEach(function(s){(cats[s.category]=cats[s.category]||[]).push(s)});
   if(!b.cat){
+    h+=shelf('Design sets by denomination',S.sets.filter(function(x){return x.category==='Design Sets By Denomination'}).sort(function(x,y){return (parseFloat((denOf(x.name)||'').replace(/[^\d.]/g,''))||0)-(parseFloat((denOf(y.name)||'').replace(/[^\d.]/g,''))||0)}));
     h+=shelf('Start with a run',pickNames(['1935 $1 Silver Certificate Series Set','$1 Silver Certificates, 1928 to 1928E','$5 Silver Certificates, 1934 to 1934D','$10 Silver Certificates, 1934 to 1934D','$10 Federal Reserve Notes, 1934 to 1934D','$20 Federal Reserve Notes, 1950 to 1950E','$1 Federal Reserve Notes, 1963 to 1963B','$2 Legal Tender Notes, 1928 to 1928G']));
     h+=shelf('District sets, A to L',pickNames(['$10 Federal Reserve Note - 1934D Series Set','$5 Federal Reserve Note - 1934 Series Set','$20 Federal Reserve Note - 1934 Series Set','$1 Federal Reserve Note - 1963 Series Set','$20 Federal Reserve Note - 1950 Series Set','$5 Federal Reserve Note - 1928 Series Set']));
     h+=shelf('Classic type sets',pickNames(['100 Greatest American Currency Notes, Type Set, by Bowers and Sundman','Large Size Silver Certificate Type Set, 1880-1923 Issue','Large Size Federal Reserve Notes Type Set, 1914 & 1918 Issue, Fr. 832 - Fr. 1133','Series of 1902 Type Set','Fractional Currency, Complete Type Set','Small Size Silver Certificate Denomination Type Set']));
     h+=shelf('1935 $1 block sets',S.sets.filter(function(s){return s.kind==='Block set'}));
-    h+='<div class="cat-h">Browse all</div><div class="grid">'+Object.keys(cats).sort().map(function(c){return tile(imgUrl(c),c.replace(/^(Small|Large) Size /,''),c,cats[c].length+' sets','browseTo(\''+c.replace(/'/g,"\\'")+'\',null)')}).join('')+'</div>';
+    h+='<div class="cat-h">Browse all</div><div class="grid">'+Object.keys(cats).sort().map(function(c){return tile(imgUrl(c),c.replace(/^(Small|Large) Size /,''),c,cats[c].length+(cats[c].length===1?' set':' sets'),'browseTo(\''+c.replace(/'/g,"\\'")+'\',null)')}).join('')+'</div>';
   }else{
     var list=cats[b.cat]||[],dens={};list.forEach(function(s){var d=denOf(s.name)||'Other';(dens[d]=dens[d]||[]).push(s)});
     var dk=Object.keys(dens).sort(function(a,c){var x=parseFloat(a.replace(/[^\d.]/g,''))||1e9,y=parseFloat(c.replace(/[^\d.]/g,''))||1e9;return x-y});
     h+='<div class="crumbs"><a onclick="browseTo(null,null)">All sets</a> › '+(b.den?'<a onclick="browseTo(\''+b.cat.replace(/'/g,"\\'")+'\',null)">'+esc(b.cat)+'</a> › '+esc(b.den):esc(b.cat))+'</div>';
     if(!b.den&&dk.length>1){
-      h+='<div class="grid">'+dk.map(function(d){return tile(imgUrl(b.cat+'|'+d)||imgUrl(b.cat),d==='Other'?'★':d,d==='Other'?'Mixed denominations':d,dens[d].length+' sets','browseTo(\''+b.cat.replace(/'/g,"\\'")+'\',\''+d+'\')')}).join('')+'</div>';
+      h+='<div class="grid">'+dk.map(function(d){return tile(imgUrl(b.cat+'|'+d)||imgUrl(b.cat),d==='Other'?'★':d,d==='Other'?'Mixed denominations':d,dens[d].length+(dens[d].length===1?' set':' sets'),'browseTo(\''+b.cat.replace(/'/g,"\\'")+'\',\''+d+'\')')}).join('')+'</div>';
     }else{
       var rows=b.den?dens[b.den]||[]:list,last='';
       rows.forEach(function(st){var sec=st.section||st.kind;if(sec!==last){h+='<div class="cat-h">'+esc(sec)+'</div>';last=sec}h+=setRow(st)});
