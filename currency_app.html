@@ -1516,6 +1516,14 @@ function getCcSessionId() {
   if (!id) { id = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()+Math.random())); sessionStorage.setItem("cc_sid", id); }
   return id;
 }
+// Capture traffic source (?src=qr etc.) once per tab so every search this session carries it
+(function(){ try {
+  var s = new URLSearchParams(location.search).get("src");
+  if (s) sessionStorage.setItem("cc_src", s.slice(0, 32));
+} catch (e) { /* never let logging affect the app */ } })();
+function getCcSource() {
+  try { return sessionStorage.getItem("cc_src") || null; } catch (e) { return null; }
+}
 function logSearch(resultCount) {
   try {
     if (!sb) return;
@@ -1541,7 +1549,8 @@ function logSearch(resultCount) {
       title_query:  titleQuery || null,
       filters:      filters,
       mode:         MODE,
-      result_count: resultCount
+      result_count: resultCount,
+      source:       getCcSource()
     }).then(null, function(){});
   } catch (e) { /* never let logging affect the app */ }
 }
