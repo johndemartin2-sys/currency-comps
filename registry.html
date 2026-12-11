@@ -165,11 +165,12 @@ function serialBlock(i){var s=String(i.serial||'').toUpperCase().replace(/[^A-Z0
 function ownedBy(slot,items){return items.filter(function(i){return slot.acc.some(function(a){return a.r===i.catalog_row_id&&a.s===!!i.is_star})&&(!slot.block||serialBlock(i)===slot.block)})}
 
 /* ---------- views ---------- */
-function go(v,arg){S.view=v;if(v==='col'){S.colId=arg;S.slotFilter='all'}render()}
+function go(v,arg){S.view=v;if(v==='col'){S.colId=arg;S.slotFilter='all'}if(v==='set')S.setId=arg;render();window.scrollTo(0,0)}
 async function render(){
   if(!S.user)return renderAuth();
   try{
     if(S.view==='col')return await renderCol();
+    if(S.view==='set')return await renderSetPreview();
     await loadSets();await loadCols();renderHome();
   }catch(e){app.innerHTML='<div class="empty">Couldn\'t load: '+esc(e.message)+'<br><br><button class="btn sec" onclick="render()">Try again</button></div>'}
 }
@@ -232,7 +233,21 @@ function newCol(setId){
     '<div class="err" id="cerr"></div><div class="acts"><button class="btn" id="csave" onclick="saveCol('+(setId||'null')+')">Create</button><button class="btn sec" onclick="closeModal()">Cancel</button></div>');
   $('cn').focus();
 }
-function startSet(id){vlog('set_opened',null,id);newCol(id)}
+function startSet(id){vlog('set_opened',null,id);go('set',id)}
+async function renderSetPreview(){
+  app.innerHTML='<div class="empty">Loading…</div>';
+  await loadSets();var st=setById(S.setId);if(!st){go('home');return}
+  var slots=await loadSlots(st.id),mine=(S.cols||[]).filter(function(c){return c.set_id===st.id});
+  var stars=slots.filter(function(x){return x.star}).length,u=setImg(st);
+  var h='<button class="back" onclick="go(\'home\')">‹ Browse sets</button>';
+  h+='<div class="tile" style="cursor:default;margin-bottom:12px"><div class="ph">'+ph(u,denOf(st.name)||'★')+'</div></div>';
+  h+='<h2>'+esc(st.name)+'</h2><div class="sub">'+esc(st.kind)+' · '+slots.length+' notes'+(stars?' ('+stars+' stars)':'')+'</div>';
+  h+='<div class="list">'+slots.map(function(x){return '<div class="slot" style="cursor:default"><span class="p">'+x.pos+'</span><span class="l">'+esc(x.label)+'</span></div>'}).join('')+'</div>';
+  h+='<div style="height:84px"></div><div style="position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--border);padding:12px 16px calc(12px + env(safe-area-inset-bottom));display:flex;gap:8px;justify-content:center;z-index:40">'+
+     (mine.length?'<button class="btn sec" onclick="go(\'col\',\''+mine[0].id+'\')">Open my collection</button>':'')+
+     '<button class="btn" style="flex:1;max-width:420px" onclick="newCol('+st.id+')">'+(mine.length?'Start another':'Start this collection')+'</button></div>';
+  app.innerHTML=h;
+}
 async function saveCol(setId){
   var n=$('cn').value.trim();if(!n){$('cerr').textContent='Give it a name.';return}
   $('csave').disabled=true;
