@@ -87,6 +87,8 @@ label{display:block;font-size:12px;color:var(--text2);font-weight:600;margin-top
 .phbox img{width:100%;height:100%;object-fit:cover}.phbox .x{position:absolute;top:4px;right:6px;background:#000a;color:#fff;border-radius:10px;padding:0 7px;font-size:12px}
 .nphotos{display:grid;grid-template-columns:1fr;gap:8px;margin-bottom:12px}.nphotos img{width:100%;border-radius:10px;border:1px solid var(--border)}
 .sthumb{width:44px;height:19px;object-fit:cover;border-radius:3px;vertical-align:middle;margin-right:6px;border:1px solid var(--border)}
+.cam{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin:10px 0 4px}
+.idbox{border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin:8px 0;font-size:14px}
 .credit{font-size:11px;color:var(--muted);margin-top:22px;text-align:center}
 .crumbs{font-size:13px;margin:4px 0 12px}.crumbs a{color:var(--gold);cursor:pointer}
 @media(max-width:520px){.brand span{display:none}.brand h1{font-size:19px}.hdr{padding:10px 14px}.ib{padding:6px 8px}}
@@ -209,7 +211,7 @@ function renderHome(){
     S.cols.forEach(function(c){var st=c.set_id&&setById(c.set_id),p=S.prog[c.id],n=S.counts[c.id]||0;
       h+='<div class="card click" onclick="go(\'col\',\''+c.id+'\')"><div class="row" style="justify-content:flex-start;gap:12px"><div class="thumb" style="width:84px">'+ph(st?setImg(st):null,st?(denOf(st.name)||'★'):'★')+'</div><div style="flex:1;min-width:0"><div class="t">'+esc(c.name)+'</div><div class="m">'+(st?(st.name===c.name?'Registry set':esc(st.name)):'Own group')+' · '+n+' note'+(n===1?'':'s')+'</div></div>'+(p?'<div class="m">'+p.slots_filled+' / '+p.slots_total+'</div>':'')+'</div>'+(p?'<div class="bar"><i style="width:'+(p.slots_total?Math.round(100*p.slots_filled/p.slots_total):0)+'%"></i></div>':'')+'</div>'});
   }else{
-    h+='<h2>Registry sets</h2><div class="sub">'+S.sets.length+' checklists built from the Currency Comps catalog.</div><input class="in" id="sf" placeholder="Search sets, e.g. 1934D $10 or Lincoln" value="'+esc(S.setFilter)+'">';
+    h+='<h2>Registry sets</h2><div class="sub">'+S.sets.length+' checklists built from the Currency Comps catalog.</div><input class="in" id="sf" placeholder="Search sets, e.g. 1934D $10 or Lincoln" value="'+esc(S.setFilter)+'">'+(S.ent&&S.ent.camera?'<button class="btn sec cam" onclick="camBrowse()">📷 Find sets from a photo</button>':'');
     h+='<div id="setlist" style="margin-top:14px"></div>';
   }
   app.innerHTML=h;
@@ -328,6 +330,33 @@ async function saveColName(){var n=$('en').value.trim();if(!n)return;var r=await
 async function delCol(){var b=$('delc');if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again to delete it and its '+S.items.length+' note'+(S.items.length===1?'':'s');return}
   var r=await sb.from('vault_collections').delete().eq('id',S.col.id);if(r.error){$('eerr').textContent=r.error.message;return}vlog('collection_deleted',{notes:S.items.length},S.col.set_id,S.col.id);closeModal();go('home')}
 
+/* ---------- camera search ---------- */
+function blobB64(b){return new Promise(function(res){var r=new FileReader();r.onload=function(){res(String(r.result).split(',')[1])};r.readAsDataURL(b)})}
+function camPick(){return new Promise(function(res){var i=document.createElement('input');i.type='file';i.accept='image/*';i.setAttribute('capture','environment');i.onchange=function(){res(i.files&&i.files[0])};i.click()})}
+async function identify(file,where){var blob=await shrink(file),ses=await sb.auth.getSession(),tok=ses.data.session&&ses.data.session.access_token;
+  var r=await fetch('/api/vault-identify',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tok},body:JSON.stringify({image:await blobB64(blob),media_type:'image/jpeg',context:where})});
+  var j={};try{j=await r.json()}catch(e){}if(!r.ok)throw new Error(j.error||'Could not read the photo.');j.blob=blob;return j}
+function idLine(d){return [d.denomination,d.series&&('Series '+d.series),d.type,d.district&&('District '+d.district),d.star?'Star':'',d.friedberg&&('Fr. '+d.friedberg),d.grader&&[d.grader,d.grade].filter(Boolean).join(' ')].filter(Boolean).join(' · ')||'Could not tell what this note is.'}
+async function camBrowse(){var f=await camPick();if(!f)return;modal('<h2>Reading your photo…</h2><p class="m">This takes a few seconds.</p>');
+  try{var j=await identify(f,'browse');var sets=j.sets.slice().sort(function(a,b){return (b.kind==='own')-(a.kind==='own')||String(a.name).localeCompare(b.name)});
+    modal('<h2>This looks like</h2><div class="idbox">'+esc(idLine(j.id))+'</div>'+(j.id.confidence&&j.id.confidence!=='high'?'<p class="m">Not fully sure: check it against the note.</p>':'')+
+      (sets.length?'<h3 style="margin:14px 0 6px">'+sets.length+' set'+(sets.length===1?'':'s')+' it fits</h3>'+sets.slice(0,40).map(function(st){var x=S.sets.find(function(y){return y.id===st.id})||st;return setRow(x)}).join(''):'<p class="m" style="margin-top:12px">No registry set takes this note yet.</p>')+
+      '<div class="acts"><button class="btn sec" onclick="closeModal()">Close</button><button class="btn sec" onclick="camBrowse()">Try another photo</button></div><p class="m">'+j.left+' camera searches left today.</p>');
+    document.querySelectorAll('.sheet .sitem').forEach(function(d){var o=d.onclick;d.onclick=function(){closeModal();o&&o.call(d)}})}
+  catch(e){modal('<h2>Camera search</h2><p class="err">'+esc(e.message)+'</p><div class="acts"><button class="btn sec" onclick="closeModal()">Close</button></div>')}}
+async function camNote(){var f=await camPick();if(!f)return;var b=$('ncam');b.disabled=true;b.textContent='Reading your photo…';$('nid').innerHTML='';
+  try{var j=await identify(f,'note'),d=j.id;
+    if(d.serial)$('nse').value=d.serial;if(d.star!=null)$('nst').value=d.star?'1':'0';if(d.cert)$('nce').value=d.cert;if(d.grade)$('ngd').value=d.grade;if(d.charter)$('nch').value=d.charter;
+    if(d.grader){var g=$('ngr'),o=[].slice.call(g.options).find(function(x){return x.value.toLowerCase()===String(d.grader).toLowerCase()});g.value=o?o.value:'Other'}else if(d.grader===null&&d.grade==null)$('ngr').value='Raw';
+    var ids=j.matches.map(function(m){return m.row_id}),list=N.slot?N.choices.filter(function(c){return ids.indexOf(c.row_id)>=0}):j.matches;
+    if(list.length===1){N.rowId=list[0].row_id;$('nq').value=list[0].fr_number;$('npick').classList.add('hide')}else if(list.length)showPick(list);
+    else if(d.friedberg){$('nq').value=d.friedberg;N.rowId=null}
+    if(S.ent.photos&&j.blob){N.pending.front=j.blob;N.remove.front=0;var bx=$('pb_front');if(bx)bx.innerHTML='<img src="'+URL.createObjectURL(j.blob)+'">'}
+    $('nid').innerHTML='<div class="idbox">'+esc(idLine(d))+(N.slot&&!list.length&&j.matches.length?'<div class="err" style="margin-top:6px">This note does not look like it fits this slot.</div>':'')+(d.confidence&&d.confidence!=='high'?'<div class="m">Not fully sure: check the fields below.</div>':'')+'</div>';
+    vlog('camera_prefill',{matches:j.matches.length,slot:!!N.slot},S.col&&S.col.set_id,S.col&&S.col.id)}
+  catch(e){$('nid').innerHTML='<div class="err">'+esc(e.message)+'</div>'}
+  b.disabled=false;b.textContent='📷 Fill from a photo'}
+
 /* ---------- notes ---------- */
 var N={};
 async function addNote(slotId,itemId){
@@ -335,7 +364,7 @@ async function addNote(slotId,itemId){
   N={item:it,slot:s,rowId:it?it.catalog_row_id:null,catNum:it?it.catalog_number:'',choices:[],pending:{},remove:{}};
   var v=function(k){return esc(it&&it[k]!=null?it[k]:'')};
   modal('<h2>'+(it?'Edit note':'Add a note')+'</h2>'+(s?'<p class="m">'+esc(s.label)+'</p>':'')+
-   '<label>Catalog number</label><input class="in" id="nq" placeholder="e.g. 1700, 273, CT-12" autocomplete="off" value="'+esc(N.catNum||'')+'"><div class="pick hide" id="npick"></div>'+
+   (S.ent&&S.ent.camera&&!it?'<button class="btn sec cam" id="ncam" onclick="camNote()">📷 Fill from a photo</button><div id="nid"></div>':'')+'<label>Catalog number</label><input class="in" id="nq" placeholder="e.g. 1700, 273, CT-12" autocomplete="off" value="'+esc(N.catNum||'')+'"><div class="pick hide" id="npick"></div>'+
    '<div class="g2"><div><label>Charter number (Nationals)</label><input class="in" id="nch" inputmode="numeric" value="'+v('charter_number')+'"></div><div><label>Star / replacement</label><select class="in" id="nst"><option value="0">No</option><option value="1"'+((it?it.is_star:s&&s.star)?' selected':'')+'>Yes</option></select></div></div>'+
    '<label>Serial number</label><input class="in" id="nse" placeholder="'+(s&&s.block?'Block '+esc(s.block)+(s.block[0]==='*'?' · e.g. *12345678'+esc(s.block[1]):' · e.g. '+esc(s.block[0])+'12345678'+esc(s.block[1])):'')+'" value="'+v('serial')+'">'+(s&&s.block?'<div class="m" style="margin-top:4px">Fills this slot once the serial is entered.</div>':'')+
    '<div class="g2"><div><label>Grading company</label><select class="in" id="ngr">'+['','PMG','PCGS Banknote','CGA','Raw','Other'].map(function(g){return '<option'+((it&&it.grader===g)?' selected':'')+'>'+g+'</option>'}).join('')+'</select></div><div><label>Grade</label><input class="in" id="ngd" placeholder="e.g. 64 EPQ" value="'+v('grade')+'"></div></div>'+
