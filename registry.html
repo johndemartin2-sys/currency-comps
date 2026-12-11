@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>My Currency Vault</title>
 <meta name="description" content="Track your US paper money collection against registry set checklists.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -180,7 +180,7 @@ function renderHome(){
     h+='<div class="row" style="margin-bottom:12px"><div><h2>My collections</h2><div class="sub" style="margin:0">'+S.cols.length+' collection'+(S.cols.length===1?'':'s')+'</div></div><button class="btn" onclick="newCol()">+ New</button></div>';
     if(!S.cols.length)h+='<div class="empty">No collections yet.<br>Start one from a registry set, or make your own group.<br><br><button class="btn" onclick="S.tab=\'sets\';renderHome()">Browse sets</button></div>';
     S.cols.forEach(function(c){var st=c.set_id&&setById(c.set_id),p=S.prog[c.id],n=S.counts[c.id]||0;
-      h+='<div class="card click" onclick="go(\'col\',\''+c.id+'\')"><div class="row"><div><div class="t">'+esc(c.name)+'</div><div class="m">'+(st?(st.name===c.name?'Registry set':esc(st.name)):'Own group')+' · '+n+' note'+(n===1?'':'s')+'</div></div>'+(p?'<div class="m">'+p.slots_filled+' / '+p.slots_total+'</div>':'')+'</div>'+(p?'<div class="bar"><i style="width:'+(p.slots_total?Math.round(100*p.slots_filled/p.slots_total):0)+'%"></i></div>':'')+'</div>'});
+      h+='<div class="card click" onclick="go(\'col\',\''+c.id+'\')"><div class="row" style="justify-content:flex-start;gap:12px"><div class="thumb" style="width:84px">'+ph(st?setImg(st):null,st?(denOf(st.name)||'★'):'★')+'</div><div style="flex:1;min-width:0"><div class="t">'+esc(c.name)+'</div><div class="m">'+(st?(st.name===c.name?'Registry set':esc(st.name)):'Own group')+' · '+n+' note'+(n===1?'':'s')+'</div></div>'+(p?'<div class="m">'+p.slots_filled+' / '+p.slots_total+'</div>':'')+'</div>'+(p?'<div class="bar"><i style="width:'+(p.slots_total?Math.round(100*p.slots_filled/p.slots_total):0)+'%"></i></div>':'')+'</div>'});
   }else{
     h+='<h2>Registry sets</h2><div class="sub">'+S.sets.length+' checklists built from the Currency Comps catalog.</div><input class="in" id="sf" placeholder="Search sets, e.g. 1934D $10 or Lincoln" value="'+esc(S.setFilter)+'">';
     h+='<div id="setlist" style="margin-top:14px"></div>';
@@ -266,6 +266,7 @@ async function renderCol(){
 }
 function drawCol(){
   var c=S.col,st=c.set_id&&setById(c.set_id),h='<button class="back" onclick="go(\'home\')">‹ My collections</button>';
+  if(st)h+='<div class="tile" style="cursor:default;margin-bottom:12px"><div class="ph">'+ph(setImg(st),denOf(st.name)||'★')+'</div></div>';
   h+='<div class="row"><div><h2>'+esc(c.name)+'</h2><div class="sub" style="margin:0">'+(st?(st.name===c.name?'Registry set':esc(st.name)):'Own group')+'</div></div><button class="ib" onclick="editCol()">Edit</button></div>';
   if(S.slots){
     var own=S.slots.filter(function(s){return ownedBy(s,S.items).length}).length,tot=S.slots.length;
