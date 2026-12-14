@@ -390,27 +390,56 @@ function camPick(){return new Promise(function(res){[].slice.call(document.query
   function fin(f){if(done)return;done=true;res(f);setTimeout(function(){i.remove()},0)}
   i.addEventListener('change',function(){fin(i.files&&i.files[0])});i.addEventListener('cancel',function(){fin(null)});
   document.body.appendChild(i);i.click()})}
-async function identify(file,where){var blob=await shrink(file),ses=await sb.auth.getSession(),tok=ses.data.session&&ses.data.session.access_token;
-  var r=await fetch('/api/vault-identify',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tok},body:JSON.stringify({image:await blobB64(blob),media_type:'image/jpeg',context:where})});
-  var j={};try{j=await r.json()}catch(e){}if(!r.ok)throw new Error(j.error||'Could not read the photo.');j.blob=blob;return j}
+/* Photos for the reader: the note cropped out of its background, plus two close-up halves of each side. */
+function loadImg(file){return new Promise(function(res,rej){var img=new Image();img.onload=function(){res(img)};img.onerror=function(){rej(new Error('Could not read that photo.'))};img.src=URL.createObjectURL(file)})}
+function cutJpeg(img,sx,sy,sw,sh,maxEdge,maxBytes){return new Promise(function(res,rej){var k=Math.min(1,maxEdge/Math.max(sw,sh)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(sw*k));c.height=Math.max(1,Math.round(sh*k));
+  c.getContext('2d').drawImage(img,sx,sy,sw,sh,0,0,c.width,c.height);var q=0.86;(function go(){c.toBlob(function(b){if(!b)return rej(new Error('Could not read that photo.'));if(b.size>maxBytes&&q>0.5){q-=0.08;go()}else res(b)},'image/jpeg',q)})()})}
+function noteBox(img){try{var W=200,H=Math.max(1,Math.round(img.naturalHeight*W/img.naturalWidth)),c=document.createElement('canvas');c.width=W;c.height=H;var x=c.getContext('2d');x.drawImage(img,0,0,W,H);
+  var d=x.getImageData(0,0,W,H).data,m=Math.max(2,Math.round(W*0.03)),br=[],bg=[],bb=[],i,px,py;
+  for(py=0;py<H;py++)for(px=0;px<W;px++)if(px<m||px>=W-m||py<m||py>=H-m){i=(py*W+px)*4;br.push(d[i]);bg.push(d[i+1]);bb.push(d[i+2])}
+  var med=function(a){a.sort(function(p,q){return p-q});return a[a.length>>1]},R=med(br),G=med(bg),B=med(bb),cols=new Array(W).fill(0),rows=new Array(H).fill(0);
+  for(py=0;py<H;py++)for(px=0;px<W;px++){i=(py*W+px)*4;if(Math.abs(d[i]-R)+Math.abs(d[i+1]-G)+Math.abs(d[i+2]-B)>70){cols[px]++;rows[py]++}}
+  var run=function(arr,len){var best=null,st=-1;for(var k=0;k<=arr.length;k++){var on=k<arr.length&&arr[k]/len>0.12;if(on&&st<0)st=k;if(!on&&st>=0){if(!best||k-st>best[1]-best[0]+1)best=[st,k-1];st=-1}}return best};
+  var rx=run(cols,H),ry=run(rows,W);if(!rx||!ry)return null;var bw=rx[1]-rx[0]+1,bh=ry[1]-ry[0]+1,area=bw*bh/(W*H),ar=Math.max(bw,bh)/Math.min(bw,bh);
+  if(area<0.12||area>0.97||ar<1.5||ar>3.4)return null;var s=img.naturalWidth/W,mx=bw*0.03,my=bh*0.03,x0=Math.max(0,(rx[0]-mx)*s),y0=Math.max(0,(ry[0]-my)*s);
+  return {x:Math.round(x0),y:Math.round(y0),w:Math.round(Math.min(img.naturalWidth-x0,(bw+2*mx)*s)),h:Math.round(Math.min(img.naturalHeight-y0,(bh+2*my)*s))}}catch(e){return null}}
+async function readParts(file,side){var img=await loadImg(file),b=noteBox(img)||{x:0,y:0,w:img.naturalWidth,h:img.naturalHeight},wide=b.w>=b.h,out=[];
+  out.push({side:side,part:'whole',blob:await cutJpeg(img,b.x,b.y,b.w,b.h,1568,330000)});
+  if(wide){var hw=Math.round(b.w*0.56);out.push({side:side,part:'left half',blob:await cutJpeg(img,b.x,b.y,hw,b.h,1568,380000)});out.push({side:side,part:'right half',blob:await cutJpeg(img,b.x+b.w-hw,b.y,hw,b.h,1568,380000)})}
+  else{var hh=Math.round(b.h*0.56);out.push({side:side,part:'top half',blob:await cutJpeg(img,b.x,b.y,b.w,hh,1568,380000)});out.push({side:side,part:'bottom half',blob:await cutJpeg(img,b.x,b.y+b.h-hh,b.w,hh,1568,380000)})}
+  try{URL.revokeObjectURL(img.src)}catch(e){}return out}
+async function identify(front,back,where){var ses=await sb.auth.getSession(),tok=ses.data.session&&ses.data.session.access_token;
+  var got=await Promise.all([readParts(front,'front'),readParts(back,'back'),shrink(front),shrink(back)]),parts=got[0].concat(got[1]),images=[];
+  for(var i=0;i<parts.length;i++)images.push({side:parts[i].side,part:parts[i].part,data:await blobB64(parts[i].blob)});
+  var r=await fetch('/api/vault-identify',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tok},body:JSON.stringify({images:images,media_type:'image/jpeg',context:where})});
+  var j={};try{j=await r.json()}catch(e){}if(!r.ok)throw new Error(j.error||'Could not read the photos.');j.blobF=got[2];j.blobB=got[3];return j}
+function varietyLines(v){if(!v||!v.both_sides)return '';var sz=function(x){return x==='micro'?' (small)':x==='macro'?' (large)':''},o=[];
+  if(v.same_note===false)o.push('<div class="err">The back photo does not look like the back of this note. Check it.</div>');
+  if(v.face_plate||v.back_plate)o.push('<div class="m">'+(v.face_plate?'Face plate '+esc(v.face_plate)+sz(v.face_plate_size):'Face plate not read')+' · '+(v.back_plate?'Back plate '+esc(v.back_plate)+sz(v.back_plate_size):'Back plate not read')+'</div>');
+  o.push('<div class="m">'+(v.mule==='yes'?'<b>Mule:</b> the two plate numbers are different sizes.':v.mule==='no'?'Not a mule: the two plate numbers are the same size.':'Could not tell from the photos whether it is a mule.')+'</div>');
+  if(v.seal_shade)o.push('<div class="m">Seal looks '+esc(v.seal_shade)+' green. Treat this as a suggestion: shade is hard to judge from a photo.</div>');
+  if(v.back_width)o.push('<div class="m">Back looks '+esc(v.back_width)+'.</div>');
+  return '<div style="margin-top:8px">'+o.join('')+'</div>'}
 function rawEst(d){return (!d.grade&&!d.grader&&d.raw_grade_estimate)?String(d.raw_grade_estimate).trim().slice(0,30):''}
 function idLine(d){return [d.denomination,d.series&&('Series '+d.series),d.type,d.district&&('District '+d.district),d.star?'Star':'',d.friedberg&&('Fr. '+d.friedberg),d.grader&&[d.grader,d.grade].filter(Boolean).join(' ')].filter(Boolean).join(' · ')||'Could not tell what this note is.'}
-async function camNote(){var f=await camPick();if(!f)return;var b=$('ncam');if(!b)return;b.disabled=true;b.textContent='Reading your photo…';$('nid').innerHTML='';N.gradeEst=null;
-  try{var j=await identify(f,'note'),d=j.id;
+async function camNote(){var f=await camPick();if(!f)return;var b=$('ncam');if(!b)return;N.camFront=f;N.gradeEst=null;b.textContent='📷 Now take the back';b.setAttribute('onclick','camBack()');
+  $('nid').innerHTML='<div class="idbox"><div class="m">Front is in. Now take the back. The note is identified and graded once both sides are in.</div></div>'}
+async function camBack(){var f=await camPick();if(!f)return;var b=$('ncam');if(!b||!N.camFront)return;b.disabled=true;b.textContent='Reading both sides…';$('nid').innerHTML='';
+  try{var j=await identify(N.camFront,f,'note'),d=j.id;
     if(d.serial)$('nse').value=d.serial;if(d.star!=null)$('nst').value=d.star?'1':'0';if(d.cert)$('nce').value=d.cert;if(d.grade)$('ngd').value=d.grade;if(d.charter)$('nch').value=d.charter;
     if(d.grader){var g=$('ngr'),o=[].slice.call(g.options).find(function(x){return x.value.toLowerCase()===String(d.grader).toLowerCase()});g.value=o?o.value:'Other'}else if(d.grader===null&&d.grade==null)$('ngr').value='Raw';
     var ids=j.matches.map(function(m){return m.row_id}),vm={};j.matches.forEach(function(m){vm[m.row_id]=m});
-    var list=N.slot?N.choices.filter(function(c){return ids.indexOf(c.row_id)>=0}).map(function(c){return Object.assign({},c,{variety:!!vm[c.row_id].variety,variety_label:vm[c.row_id].variety_label||''})}):j.matches;
-    var prim=list.filter(function(m){return !m.variety}),vars=list.filter(function(m){return m.variety});
-    if(list.length===1||prim.length===1){var one=prim.length===1?prim[0]:list[0];N.rowId=one.row_id;$('nq').value=one.fr_number;if(prim.length===1&&vars.length)showPick(vars,'Varieties of this note (optional)');else $('npick').classList.add('hide')}
+    var list=N.slot?N.choices.filter(function(c){return ids.indexOf(c.row_id)>=0}).map(function(c){return Object.assign({},c,{variety:!!vm[c.row_id].variety,variety_label:vm[c.row_id].variety_label||'',suggested:!!vm[c.row_id].suggested})}):j.matches;
+    var prim=list.filter(function(m){return !m.variety}),vars=list.filter(function(m){return m.variety});if(!N.slot){$('nq').value='';N.rowId=null}
+    if(list.length===1||prim.length===1){var one=prim.length===1?prim[0]:list[0];N.rowId=one.row_id;$('nq').value=one.fr_number;if(prim.length===1&&vars.length)showPick(vars,'Other catalog rows for this note (optional)');else $('npick').classList.add('hide')}
     else if(list.length)showPick(prim.concat(vars));
     else if(d.friedberg){$('nq').value=d.friedberg;N.rowId=null}
-    if(S.ent.photos&&j.blob){N.pending.front=j.blob;N.remove.front=0;var bx=$('pb_front');if(bx)bx.innerHTML='<img src="'+URL.createObjectURL(j.blob)+'">'}
-    $('nid').innerHTML='<div class="idbox">'+esc(idLine(d))+(N.slot&&!list.length&&j.matches.length?'<div class="err" style="margin-top:6px">This note does not look like it fits this slot.</div>':'')+(d.confidence&&d.confidence!=='high'?'<div class="m">Not fully sure: check the fields below.</div>':'')+(rawEst(d)?'<div class="m" style="margin-top:8px">Looks about <b>'+esc(rawEst(d))+'</b> (estimated from photo). <button class="btn sec" type="button" id="nest" style="margin-top:6px">Use this grade</button></div>':'')+'</div>';
+    if(S.ent.photos){[['front',j.blobF],['back',j.blobB]].forEach(function(x){if(!x[1])return;N.pending[x[0]]=x[1];N.remove[x[0]]=0;var bx=$('pb_'+x[0]);if(bx)bx.innerHTML='<img src="'+URL.createObjectURL(x[1])+'">'})}
+    $('nid').innerHTML='<div class="idbox">'+esc(idLine(d))+(N.slot&&!list.length&&j.matches.length?'<div class="err" style="margin-top:6px">This note does not look like it fits this slot.</div>':'')+(d.confidence&&d.confidence!=='high'?'<div class="m">Not fully sure: check the fields below.</div>':'')+varietyLines(j.variety)+(rawEst(d)?'<div class="m" style="margin-top:8px">Looks about <b>'+esc(rawEst(d))+'</b> (estimated from both photos). <button class="btn sec" type="button" id="nest" style="margin-top:6px">Use this grade</button></div>':'')+'</div>';
     if(rawEst(d)){var est=rawEst(d);$('nest').onclick=function(){$('ngd').value=est;$('ngr').value='Raw';N.gradeEst=est;this.textContent='Grade added';this.disabled=true}}
     vlog('camera_prefill',{matches:j.matches.length,slot:!!N.slot},S.col&&S.col.set_id,S.col&&S.col.id)}
   catch(e){$('nid').innerHTML='<div class="err">'+esc(e.message)+'</div>'}
-  b.disabled=false;b.textContent='📷 Fill from a photo'}
+  b=$('ncam');if(!b)return;N.camFront=null;b.disabled=false;b.textContent='📷 Fill from a photo';b.setAttribute('onclick','camNote()')}
 
 /* ---------- notes ---------- */
 var N={};
@@ -419,7 +448,7 @@ async function addNote(slotId,itemId){
   N={item:it,slot:s,rowId:it?it.catalog_row_id:null,catNum:it?it.catalog_number:'',choices:[],pending:{},remove:{}};
   var v=function(k){return esc(it&&it[k]!=null?it[k]:'')};
   modal('<h2>'+(it?'Edit note':'Add a note')+'</h2>'+(s?'<p class="m">'+esc(s.label)+'</p>':'')+
-   (S.ent&&S.ent.camera&&!it?'<button class="btn sec cam" id="ncam" onclick="camNote()">📷 Fill from a photo</button><div id="nid"></div>':'')+'<label>Catalog number</label><input class="in" id="nq" placeholder="e.g. 1700, 273, CT-12" autocomplete="off" value="'+esc(N.catNum||'')+'"><div class="pick hide" id="npick"></div>'+
+   (S.ent&&S.ent.camera&&!it?'<button class="btn sec cam" id="ncam" onclick="camNote()">📷 Fill from a photo</button><div class="m" style="margin:2px 0 6px">Front, then back. Fill the frame with the note on a plain surface.</div><div id="nid"></div>':'')+'<label>Catalog number</label><input class="in" id="nq" placeholder="e.g. 1700, 273, CT-12" autocomplete="off" value="'+esc(N.catNum||'')+'"><div class="pick hide" id="npick"></div>'+
    '<div class="g2"><div><label>Charter number (Nationals)</label><input class="in" id="nch" inputmode="numeric" value="'+v('charter_number')+'"></div><div><label>Star / replacement</label><select class="in" id="nst"><option value="0">No</option><option value="1"'+((it?it.is_star:s&&s.star)?' selected':'')+'>Yes</option></select></div></div>'+
    '<label>Serial number</label><input class="in" id="nse" placeholder="'+(s&&s.block?'Block '+esc(s.block)+(s.block[0]==='*'?' · e.g. *12345678'+esc(s.block[1]):' · e.g. '+esc(s.block[0])+'12345678'+esc(s.block[1])):'')+'" value="'+v('serial')+'">'+(s&&s.block?'<div class="m" style="margin-top:4px">Fills this slot once the serial is entered.</div>':'')+
    '<div class="g2"><div><label>Grading company</label><select class="in" id="ngr">'+['','PMG','PCGS Banknote','CGA','Raw','Other'].map(function(g){return '<option'+((it&&it.grader===g)?' selected':'')+'>'+g+'</option>'}).join('')+'</select></div><div><label>Grade</label><input class="in" id="ngd" placeholder="e.g. 64 EPQ" value="'+v('grade')+'"></div></div>'+
@@ -443,7 +472,7 @@ function typeShow(t){return String(t||'').replace(/^FRN\b/,'Federal Reserve Note
 function catText(c){return frShow(c)+' · '+[c.denomination,c.series_designation||c.series_year,typeShow(c.type)].filter(Boolean).join(' ')}
 function showPick(list,head){
   var p=$('npick');if(!list.length){p.innerHTML='<div class="m">No catalog match. You can still save it as typed.</div>';p.classList.remove('hide');return}
-  p.innerHTML=(head?'<div class="m" style="padding:8px 12px;cursor:default">'+esc(head)+'</div>':'')+list.map(function(c){return '<div data-id="'+c.row_id+'" data-fr="'+esc(c.fr_number)+'" data-star="'+(c.star==null?'':c.star?'1':'0')+'"'+(c.row_id===N.rowId?' class="on"':'')+'>'+esc(catText(c))+(c.variety_label?' · '+esc(c.variety_label):'')+(c.star?' ★':'')+'</div>'}).join('');
+  p.innerHTML=(head?'<div class="m" style="padding:8px 12px;cursor:default">'+esc(head)+'</div>':'')+list.map(function(c){return '<div data-id="'+c.row_id+'" data-fr="'+esc(c.fr_number)+'" data-star="'+(c.star==null?'':c.star?'1':'0')+'"'+(c.row_id===N.rowId?' class="on"':'')+'>'+esc(catText(c))+(c.variety_label?' · '+esc(c.variety_label):'')+(c.suggested?' · suggested':'')+(c.star?' ★':'')+'</div>'}).join('');
   p.classList.remove('hide');
   p.querySelectorAll('[data-id]').forEach(function(d){d.onclick=function(){N.rowId=+d.dataset.id;$('nq').value=d.dataset.fr;if(d.dataset.star)$('nst').value=d.dataset.star;p.classList.add('hide')}});
 }

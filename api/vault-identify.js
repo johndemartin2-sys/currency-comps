@@ -25,6 +25,25 @@ Return ONLY a JSON object, no other text, with these keys (null when not visible
  "confidence": "high, medium or low",
  "notes": "one short line on anything unclear"}`;
 
+// Used when both sides are sent. Each side arrives as the whole note followed by two close-up halves.
+const PROMPT_BOTH = `You are identifying and grading ONE United States paper money note (or a graded holder containing one) from photos of its FRONT and its BACK.
+Each side is given as a whole view followed by two close-up halves. Use the close-ups for the small details.
+Return ONLY a JSON object, no other text, with the keys listed below (null when not visible or not sure).
+` + PROMPT.slice(PROMPT.indexOf("{"), PROMPT.lastIndexOf("}")) + `,
+ "face_plate": "the small face plate number at the lower right of the FRONT, e.g. H123 or 123; null if you cannot read it",
+ "face_plate_size": "micro, macro or unsure. Micro numbers are about 0.6 mm tall, macro about 1 mm. Judge against the lettering next to it",
+ "back_plate": "the small back plate number at the lower right of the BACK; null if you cannot read it",
+ "back_plate_size": "micro, macro or unsure",
+ "mule": "yes ONLY if one plate number is clearly micro and the other clearly macro; no ONLY if both are clearly the same size class; otherwise unsure",
+ "seal_shade": "ONLY for green-seal Federal Reserve Notes of the 1928 and 1934 series: light (vivid yellow-green), dark (blue-green) or unsure; null for every other note",
+ "back_width": "wide, narrow or unsure, ONLY where a wide and narrow back variety exists for this series; otherwise null",
+ "same_note": "true or false: is the back photo the back of the same type and denomination as the front",
+ "variety_reason": "one short line on what you saw for the plate numbers and the seal"}
+For raw_grade_estimate, judge from both sides: folds, corners, paper, stains, pinholes and edge wear.`;
+
+// Seal shade by base number, only where a published listing was checked (Greysheet, 14 Dec 2026).
+const SHADE_BY_BASE = { 1955: "light", 1956: "dark", 2004: "light", 2005: "dark" };
+
 function json(res, code, body) { res.status(code).json(body); }
 
 // Which Federal Reserve district a catalog row is for: its district field, else the letter after the number.
@@ -69,23 +88,30 @@ module.exports = async (req, res) => {
       .eq("user_id", uid).eq("event", "camera_search").gte("created_at", start.toISOString());
     if ((count || 0) >= DAILY_CAP) return json(res, 429, { error: "That's today's " + DAILY_CAP + " camera searches. More tomorrow." });
 
-    const { image, media_type, context } = req.body || {};
-    if (!image || typeof image !== "string") return json(res, 400, { error: "No photo received." });
-    if (image.length > 2800000) return json(res, 413, { error: "Photo too large." });
+    const { image, images, media_type, context } = req.body || {};
+    // New pages send both sides as a list of parts; an older open page sends one front photo.
+    const parts = (Array.isArray(images) ? images : image ? [{ side: "front", part: "whole", data: image }] : [])
+      .filter((x) => x && typeof x.data === "string" && x.data.length).slice(0, 8)
+      .map((x) => ({ side: x.side === "back" ? "back" : "front", part: String(x.part || "whole").replace(/[^a-z ]/gi, "").slice(0, 20), data: x.data }));
+    if (!parts.length) return json(res, 400, { error: "No photo received." });
+    if (parts.some((x) => x.data.length > 2800000) || parts.reduce((n, x) => n + x.data.length, 0) > 4300000) return json(res, 413, { error: "Photos too large." });
+    const hasBack = parts.some((x) => x.side === "back");
+    const content = [];
+    parts.forEach((x) => { content.push({ type: "text", text: x.side.toUpperCase() + " - " + (x.part === "whole" ? "whole note" : "close-up, " + x.part) });
+      content.push({ type: "image", source: { type: "base64", media_type: media_type || "image/jpeg", data: x.data } }); });
+    content.push({ type: "text", text: hasBack ? PROMPT_BOTH : PROMPT });
     if (!process.env.ANTHROPIC_API_KEY) return json(res, 503, { error: "Camera search is not set up yet." });
 
     // Ask for the answer as a structured form, so the reply is always readable. One retry if it comes back empty.
     const KEYS = ["type","denomination","series","friedberg","district","star","serial","grader","grade","raw_grade_estimate","cert","charter","confidence","notes"];
+    const pick3 = (v, a) => { const t = String(v == null ? "" : v).trim().toLowerCase(); return a.indexOf(t) >= 0 ? t : null; };
     const ask = async () => {
       const r = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
         headers: { "content-type": "application/json", "x-api-key": process.env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" },
         body: JSON.stringify({
-          model: MODEL, max_tokens: 1024,
-          messages: [{ role: "user", content: [
-            { type: "image", source: { type: "base64", media_type: media_type || "image/jpeg", data: image } },
-            { type: "text", text: PROMPT },
-          ] }],
+          model: MODEL, max_tokens: 1500,
+          messages: [{ role: "user", content }],
         }),
       });
       const j = await r.json().catch(() => ({}));
@@ -105,6 +131,10 @@ module.exports = async (req, res) => {
       return json(res, 502, { error: "Could not read the photo right now. Try again." });
     }
     const id = res1.id;
+    const variety = { both_sides: hasBack, mule: hasBack ? (pick3(id.mule, ["yes", "no"]) || "unsure") : "unsure", seal_shade: pick3(id.seal_shade, ["light", "dark"]),
+      back_width: pick3(id.back_width, ["wide", "narrow"]), face_plate: id.face_plate ? String(id.face_plate).slice(0, 12) : null, back_plate: id.back_plate ? String(id.back_plate).slice(0, 12) : null,
+      face_plate_size: pick3(id.face_plate_size, ["micro", "macro"]), back_plate_size: pick3(id.back_plate_size, ["micro", "macro"]),
+      same_note: !(id.same_note === false || String(id.same_note).toLowerCase() === "false"), reason: id.variety_reason ? String(id.variety_reason).slice(0, 200) : null };
     if (!res1.filled) {
       await supabase.from("vault_log").insert({ user_id: uid, event: "camera_failed", detail: { where: context || null, failed: res1.why, tries, confidence: id.confidence || null, shape: res1.shape || null } });
       return json(res, 422, { error: "Could not make out the note in that photo. Fill the frame with the note, avoid glare, and try again." });
@@ -135,9 +165,19 @@ module.exports = async (req, res) => {
         if (byDist.length) rows = byDist;
       }
     }
+    // A range row such as 1955A-L is not one note, so it is never offered.
+    rows = rows.filter((r) => !/[A-L]-[A-L]\*?$/i.test(String(r.fr_number || "").trim()));
     // Plain rows (the note itself, or its district) come first; variety rows are optional extras.
-    rows.forEach((r) => { r.variety = !isPlain(r); r.variety_label = r.variety ? varietyLabel(r) : ""; });
-    rows.sort((a, b) => (a.variety - b.variety) || String(a.fr_number).localeCompare(String(b.fr_number), undefined, { numeric: true }));
+    rows.forEach((r) => { r.variety = !isPlain(r); r.variety_label = r.variety ? varietyLabel(r) : ""; r.suggested = false;
+      const shade = !r.variety ? SHADE_BY_BASE[parseInt(r.fr_number, 10)] : null; if (shade) { r.shade = shade; r.variety_label = shade + " green seal"; } });
+    // What the two photos showed decides which rows lead. A clear "not a mule" drops the mule rows.
+    const has = (r, re) => r.variety_label.split(", ").some((x) => re.test(x));
+    if (variety.mule === "no") rows = rows.filter((r) => !has(r, /^mule$/));
+    const wantW = variety.back_width === "wide" ? /^wide/ : variety.back_width === "narrow" ? /^narrow$/ : null;
+    const lead = (r) => r.variety && ((variety.mule === "yes" && has(r, /^mule$/)) || (wantW && has(r, wantW)));
+    if (rows.some(lead)) rows.forEach((r) => { if (lead(r)) { r.variety = false; r.suggested = true; } else if (!r.variety) { r.variety = true; r.variety_label = r.variety_label || "regular issue"; } });
+    else if (variety.seal_shade) rows.forEach((r) => { if (!r.variety && r.shade === variety.seal_shade) r.suggested = true; });
+    rows.sort((a, b) => (b.suggested - a.suggested) || (a.variety - b.variety) || String(a.fr_number).localeCompare(String(b.fr_number), undefined, { numeric: true }));
     rows = rows.slice(0, 40);
     const primary = rows.filter((r) => !r.variety);
     const setRows = primary.length ? primary : rows;
@@ -161,10 +201,11 @@ module.exports = async (req, res) => {
     await supabase.from("vault_log").insert({
       user_id: uid, event: "camera_search",
       detail: { where: context || null, friedberg: id.friedberg || null, series: id.series || null, denomination: id.denomination || null,
-        confidence: id.confidence || null, grade_estimate: !!id.raw_grade_estimate, tries, first_try: tries > 1 ? { why: first.why, msg: first.msg || null, shape: first.shape || null } : null, catalog_matches: rows.length, sets: sets.length },
+        confidence: id.confidence || null, grade_estimate: !!id.raw_grade_estimate, tries, photos: parts.length,
+        variety: hasBack ? { mule: variety.mule, seal: variety.seal_shade, width: variety.back_width, face_plate: variety.face_plate, face_size: variety.face_plate_size, back_plate: variety.back_plate, back_size: variety.back_plate_size, same_note: variety.same_note } : null, first_try: tries > 1 ? { why: first.why, msg: first.msg || null, shape: first.shape || null } : null, catalog_matches: rows.length, sets: sets.length },
     });
 
-    return json(res, 200, { id, matches: rows, sets, left: DAILY_CAP - (count || 0) - 1 });
+    return json(res, 200, { id, variety, matches: rows, sets, left: DAILY_CAP - (count || 0) - 1 });
   } catch (e) {
     console.error(e);
     return json(res, 500, { error: "Something went wrong reading the photo." });
