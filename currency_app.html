@@ -1178,7 +1178,7 @@ function renderCoinTable() {
     const cac = r.has_cac ? "CAC" : "";
     const plus = r.has_plus ? "+" : "";
     const cat = r.category || "—";
-    const srcLabel = ({heritage_auctions:"HA", stacks_bowers:"SB", greatcollections:"GC", ebay:"eBay"})[r.source] || (r.source || "—");
+    const srcLabel = ({heritage_auctions:"HA", stacks_bowers:"SB", lyn_knight:"LK", greatcollections:"GC", ebay:"eBay"})[r.source] || (r.source || "—");
     const t = r.title || "—";
     const url = r.lot_url || "#";
     const tShort = t.length > 80 ? t.substring(0, 77) + "…" : t;
@@ -1219,7 +1219,7 @@ function renderTable() {
     const sType = r.series_canonical || r.display_type || r.series_type || "—";
     const isRawEbay = r.data_quality === DQ_RAW_EBAY;
     const grade = (r.grade_raw || "—") + (isRawEbay ? ' <span title="' + RAW_EBAY_TIP + '" style="font-size:9px;padding:0 3px;border:1px solid var(--muted);border-radius:3px;color:var(--muted);vertical-align:middle;white-space:nowrap">raw</span>' : "");
-    const srcLabel = ({heritage_auctions:"HA", stacks_bowers:"SB", greatcollections:"GC", ebay:"eBay"})[r.source] || "—";
+    const srcLabel = ({heritage_auctions:"HA", stacks_bowers:"SB", lyn_knight:"LK", greatcollections:"GC", ebay:"eBay"})[r.source] || "—";
     const t = r.title || "—";
     const url = r.lot_url || "#";
     const tShort = t.length > 80 ? t.substring(0, 77) + "…" : t;
