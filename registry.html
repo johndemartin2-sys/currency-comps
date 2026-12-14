@@ -399,8 +399,11 @@ async function camNote(){var f=await camPick();if(!f)return;var b=$('ncam');if(!
   try{var j=await identify(f,'note'),d=j.id;
     if(d.serial)$('nse').value=d.serial;if(d.star!=null)$('nst').value=d.star?'1':'0';if(d.cert)$('nce').value=d.cert;if(d.grade)$('ngd').value=d.grade;if(d.charter)$('nch').value=d.charter;
     if(d.grader){var g=$('ngr'),o=[].slice.call(g.options).find(function(x){return x.value.toLowerCase()===String(d.grader).toLowerCase()});g.value=o?o.value:'Other'}else if(d.grader===null&&d.grade==null)$('ngr').value='Raw';
-    var ids=j.matches.map(function(m){return m.row_id}),list=N.slot?N.choices.filter(function(c){return ids.indexOf(c.row_id)>=0}):j.matches;
-    if(list.length===1){N.rowId=list[0].row_id;$('nq').value=list[0].fr_number;$('npick').classList.add('hide')}else if(list.length)showPick(list);
+    var ids=j.matches.map(function(m){return m.row_id}),vm={};j.matches.forEach(function(m){vm[m.row_id]=m});
+    var list=N.slot?N.choices.filter(function(c){return ids.indexOf(c.row_id)>=0}).map(function(c){return Object.assign({},c,{variety:!!vm[c.row_id].variety,variety_label:vm[c.row_id].variety_label||''})}):j.matches;
+    var prim=list.filter(function(m){return !m.variety}),vars=list.filter(function(m){return m.variety});
+    if(list.length===1||prim.length===1){var one=prim.length===1?prim[0]:list[0];N.rowId=one.row_id;$('nq').value=one.fr_number;if(prim.length===1&&vars.length)showPick(vars,'Varieties of this note (optional)');else $('npick').classList.add('hide')}
+    else if(list.length)showPick(prim.concat(vars));
     else if(d.friedberg){$('nq').value=d.friedberg;N.rowId=null}
     if(S.ent.photos&&j.blob){N.pending.front=j.blob;N.remove.front=0;var bx=$('pb_front');if(bx)bx.innerHTML='<img src="'+URL.createObjectURL(j.blob)+'">'}
     $('nid').innerHTML='<div class="idbox">'+esc(idLine(d))+(N.slot&&!list.length&&j.matches.length?'<div class="err" style="margin-top:6px">This note does not look like it fits this slot.</div>':'')+(d.confidence&&d.confidence!=='high'?'<div class="m">Not fully sure: check the fields below.</div>':'')+(rawEst(d)?'<div class="m" style="margin-top:8px">Looks about <b>'+esc(rawEst(d))+'</b> (estimated from photo). <button class="btn sec" type="button" id="nest" style="margin-top:6px">Use this grade</button></div>':'')+'</div>';
@@ -438,9 +441,9 @@ async function lookup(){
 function frShow(c){var n=String(c.fr_number||'');return /^(frn|federal reserve notes|fed res note)/i.test(c.type||'')?n.replace(/^(\d+)([A-L])(\*?)$/,'$1-$2$3'):n}
 function typeShow(t){return String(t||'').replace(/^FRN\b/,'Federal Reserve Notes').replace(/^Fed Res Note$/,'Federal Reserve Notes').replace(/^Legal Tender$/,'Legal Tender Notes').replace(/^Silver Cert\.$/,'Silver Certificates').replace(/^Gold Cert\.$/,'Gold Certificates').replace(/\bDGS\b/,'Dark Green Seal').replace(/\bLGS\b/,'Light Green Seal')}
 function catText(c){return frShow(c)+' · '+[c.denomination,c.series_designation||c.series_year,typeShow(c.type)].filter(Boolean).join(' ')}
-function showPick(list){
+function showPick(list,head){
   var p=$('npick');if(!list.length){p.innerHTML='<div class="m">No catalog match. You can still save it as typed.</div>';p.classList.remove('hide');return}
-  p.innerHTML=list.map(function(c){return '<div data-id="'+c.row_id+'" data-fr="'+esc(c.fr_number)+'" data-star="'+(c.star==null?'':c.star?'1':'0')+'"'+(c.row_id===N.rowId?' class="on"':'')+'>'+esc(catText(c))+(c.star?' ★':'')+'</div>'}).join('');
+  p.innerHTML=(head?'<div class="m" style="padding:8px 12px;cursor:default">'+esc(head)+'</div>':'')+list.map(function(c){return '<div data-id="'+c.row_id+'" data-fr="'+esc(c.fr_number)+'" data-star="'+(c.star==null?'':c.star?'1':'0')+'"'+(c.row_id===N.rowId?' class="on"':'')+'>'+esc(catText(c))+(c.variety_label?' · '+esc(c.variety_label):'')+(c.star?' ★':'')+'</div>'}).join('');
   p.classList.remove('hide');
   p.querySelectorAll('[data-id]').forEach(function(d){d.onclick=function(){N.rowId=+d.dataset.id;$('nq').value=d.dataset.fr;if(d.dataset.star)$('nst').value=d.dataset.star;p.classList.add('hide')}});
 }
