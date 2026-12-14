@@ -350,6 +350,7 @@ td a:hover { text-decoration: underline; }
         <div class="fr-mode-stack">
           <label class="fr-opt" title="Show only star-note items"><input type="checkbox" id="fStar"> ★ Star only</label>
           <label class="fr-opt" title="Also include lots with no realized price or no sale date. These are usually incomplete records rather than comparable sales."><input type="checkbox" id="incIncomplete"> Include incomplete</label>
+          <label class="fr-opt" title="Leave out eBay sales that have no grading company. Their grades are the seller's own description."><input type="checkbox" id="hideRawEbay"> Hide raw eBay</label>
           <label class="fr-opt" title="Match all letter / seal / mule variants of the base number; uncheck for exact Friedberg match. Typing a district letter (e.g. 2011-B) narrows to that district."><input type="checkbox" id="frModeAll" checked> All variants</label>
         </div>
       </div>
@@ -471,6 +472,7 @@ td a:hover { text-decoration: underline; }
     <div><span>Mean</span> <b id="estMean">—</b></div>
     <div><span>Low / High</span> <b id="estRange">—</b></div>
     <div><span>Sample size</span> <b id="estN">—</b></div>
+    <div id="estRawNote" style="font-size:11px;color:var(--muted);max-width:260px;line-height:1.35;margin-top:4px">Raw eBay sales are not counted in these figures.</div>
   </div>
   <div id="ccCensusPanel" style="order:-1;padding-right:26px;border-right:1px solid var(--border);font-size:12.5px;line-height:1.5;color:var(--text2);width:360px;flex:0 0 auto">
     <div style="font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);font-weight:600;margin-bottom:4px">Census Population <span id="ccCensusType" style="color:var(--gold)"></span></div>
@@ -480,6 +482,7 @@ td a:hover { text-decoration: underline; }
 
 <!-- ═══ TABLE ═══ -->
 <div id="liveResults" style="display:none;margin-top:8px"></div>
+<div id="rawEbayNote" style="display:none;font-size:12px;color:var(--text2);margin:6px 2px;line-height:1.4">Rows marked <b>raw</b> are eBay sales with no grading company. The grade shown is the seller's own description, so it is subjective, and these sales are not counted in the price figures above.</div>
 <div class="tbl-wrap">
 <table>
 <thead><tr id="theadRow">
@@ -516,7 +519,10 @@ let MODE = "currency";
 let TABLE = "lots_currency_resolved";              // swapped by setMode()
 const TABLE_CURRENCY = "lots_currency_resolved";
 const TABLE_COINS = "lots_coins_resolved";
-const DQ_FILTER = ["trusted", "rescraped", "unverified"];
+const DQ_FILTER = ["trusted", "rescraped", "unverified", "ebay_tpg", "ebay_raw"];
+// eBay sales with no grading company. Shown in results, marked, and left out of the price figures.
+const DQ_RAW_EBAY = "ebay_raw";
+const RAW_EBAY_TIP = "Raw eBay sale: the grade is the seller's own description, not a grading company's, so it is subjective. Not counted in the price figures.";
 // IDs of filter fields that only make sense for currency; hidden in coin mode.
 const CURRENCY_ONLY_FILTERS = ["fFr","fState","fCharter","fQual","fSource"];
 function setMode(mode){
@@ -904,6 +910,7 @@ async function applyFilters(q) {
   q = q.in("data_quality", DQ_FILTER);
   const incIncomplete = document.getElementById("incIncomplete") ? document.getElementById("incIncomplete").checked : false;
   if (!incIncomplete) q = q.eq("search_visible", true);
+  { const _hr = document.getElementById("hideRawEbay"); if (_hr && _hr.checked) q = q.neq("data_quality", DQ_RAW_EBAY); }
   const v = id => document.getElementById(id).value.trim();
 
   const src = "";
@@ -1192,6 +1199,7 @@ function renderCoinTable() {
 
 // ── RENDER TABLE ──
 function renderTable() {
+  { const _rn = document.getElementById("rawEbayNote"); if (_rn) _rn.style.display = rows.some(r => r.data_quality === DQ_RAW_EBAY) ? "block" : "none"; }
   if (MODE === "coins") return renderCoinTable();
   if (!rows.length) {
     document.getElementById("tbody").innerHTML =
@@ -1209,7 +1217,8 @@ function renderTable() {
     const ch = r.charter_number || "—";
     const den = r.denomination_canonical || r.display_denom || r.denomination || "—";
     const sType = r.series_canonical || r.display_type || r.series_type || "—";
-    const grade = r.grade_raw || "—";
+    const isRawEbay = r.data_quality === DQ_RAW_EBAY;
+    const grade = (r.grade_raw || "—") + (isRawEbay ? ' <span title="' + RAW_EBAY_TIP + '" style="font-size:9px;padding:0 3px;border:1px solid var(--muted);border-radius:3px;color:var(--muted);vertical-align:middle;white-space:nowrap">raw</span>' : "");
     const srcLabel = ({heritage_auctions:"HA", stacks_bowers:"SB", greatcollections:"GC", ebay:"eBay"})[r.source] || "—";
     const t = r.title || "—";
     const url = r.lot_url || "#";
@@ -1274,7 +1283,8 @@ async function computeEstimate() {
   try {
     let q = sb.from(TABLE).select("price_realized,sold_on");
     q = (await applyFilters(q)).q;
-    q = q.not("price_realized", "is", null)
+    q = q.neq("data_quality", DQ_RAW_EBAY)
+         .not("price_realized", "is", null)
          .gt("price_realized", 0)
          .order("sold_on", { ascending: false })
          .limit(2000);
@@ -1487,6 +1497,7 @@ function clearFilters() {
   document.querySelectorAll(".filters input, .nbn-row input").forEach(i => { i.value = ""; });
   document.querySelectorAll(".filters select, .nbn-row select").forEach(s => { s.selectedIndex = 0; });
   document.getElementById("fStar").checked = false;
+  { const _hr = document.getElementById("hideRawEbay"); if (_hr) _hr.checked = false; }
   { const _fa = document.getElementById("frModeAll"); if (_fa) _fa.checked = true; }
   activeSeries = "";
   renderChips();
