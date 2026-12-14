@@ -18,7 +18,8 @@ Return ONLY a JSON object, no other text, with these keys (null when not visible
  "star": true or false,
  "serial": "full serial number as printed",
  "grader": "PMG, PCGS Banknote, CGA or null if raw",
- "grade": "grade as on the label, e.g. 64 EPQ",
+ "grade": "grade as on the holder label, e.g. 64 EPQ; null if the note is raw",
+ "raw_grade_estimate": "ONLY when the note is raw (not in a graded holder): your estimated grade range from what is visible, written as a short range such as VF 20-30 or AU 50-55; null if it is in a holder or the photo is too poor to judge",
  "cert": "holder certification number",
  "charter": "national bank charter number if a National",
  "confidence": "high, medium or low",
@@ -112,7 +113,7 @@ module.exports = async (req, res) => {
     await supabase.from("vault_log").insert({
       user_id: uid, event: "camera_search",
       detail: { where: context || null, friedberg: id.friedberg || null, series: id.series || null, denomination: id.denomination || null,
-        confidence: id.confidence || null, catalog_matches: rows.length, sets: sets.length },
+        confidence: id.confidence || null, grade_estimate: !!id.raw_grade_estimate, catalog_matches: rows.length, sets: sets.length },
     });
 
     return json(res, 200, { id, matches: rows, sets, left: DAILY_CAP - (count || 0) - 1 });
