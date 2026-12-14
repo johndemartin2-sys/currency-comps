@@ -208,7 +208,7 @@ function photoPicker(it){if(!S.ent||!S.ent.photos)return '<p class="m" style="ma
   var cur=it&&S.ph[it.id]||{};return '<label>Photos</label><div class="phs">'+['front','back'].map(function(sd){var u=cur[sd]&&cur[sd].url;
     return '<div class="phbox" id="pb_'+sd+'" onclick="$(\'pf_'+sd+'\').click()">'+(u?'<img src="'+u+'"><span class="x" onclick="event.stopPropagation();N.remove[\''+sd+'\']=1;N.pending[\''+sd+'\']=null;this.parentNode.innerHTML=\''+(sd==='front'?'Front':'Back')+'\'">×</span>':(sd==='front'?'📷 Front':'📷 Back'))+'</div><input type="file" accept="image/*" id="pf_'+sd+'" class="hide" onchange="pickPhoto(\''+sd+'\',this)">'}).join('')+'</div>'}
 async function pickPhoto(side,inp){var f=inp.files&&inp.files[0];if(!f)return;var box=$('pb_'+side);box.textContent='Preparing…';
-  try{var b=await shrink(f);N.pending[side]=b;N.remove[side]=0;box.innerHTML='<img src="'+URL.createObjectURL(b)+'">'}catch(e){box.textContent=e.message}}
+  try{var nv=await noteOnly(f,null),b=nv.blob;N.crop=N.crop||{};N.crop[side]=nv.how;N.pending[side]=b;N.remove[side]=0;box.innerHTML='<img src="'+URL.createObjectURL(b)+'">'}catch(e){box.textContent=e.message}}
 function serialBlock(i){var s=String(i.serial||'').toUpperCase().replace(/[^A-Z0-9*]/g,'');if(!s)return '';var last=s.replace(/\*+$/,'').slice(-1);if(!/[A-Z]/.test(last))return '';if(i.is_star||s[0]==='*')return '*'+last;return /[A-Z]/.test(s[0])?s[0]+last:''}
 function ownedBy(slot,items){return items.filter(function(i){return slot.acc.some(function(a){return a.r===i.catalog_row_id&&a.s===!!i.is_star})&&(!slot.block||serialBlock(i)===slot.block)})}
 
@@ -403,16 +403,53 @@ function noteBox(img){try{var W=200,H=Math.max(1,Math.round(img.naturalHeight*W/
   var rx=run(cols,H),ry=run(rows,W);if(!rx||!ry)return null;var bw=rx[1]-rx[0]+1,bh=ry[1]-ry[0]+1,area=bw*bh/(W*H),ar=Math.max(bw,bh)/Math.min(bw,bh);
   if(area<0.12||area>0.97||ar<1.5||ar>3.4)return null;var s=img.naturalWidth/W,mx=bw*0.03,my=bh*0.03,x0=Math.max(0,(rx[0]-mx)*s),y0=Math.max(0,(ry[0]-my)*s);
   return {x:Math.round(x0),y:Math.round(y0),w:Math.round(Math.min(img.naturalWidth-x0,(bw+2*mx)*s)),h:Math.round(Math.min(img.naturalHeight-y0,(bh+2*my)*s))}}catch(e){return null}}
+/* Saved photos: the note alone, levelled, at one standard size per note size. Falls back to the full photo when the note cannot be found cleanly. */
+var NOTE_PX={small:[1560,663],large:[1890,790]};
+function noteMask(ctx,W,H,bg){var d=ctx.getImageData(0,0,W,H).data,m=Math.max(2,Math.round(W*0.03)),i,px,py;
+  if(!bg){var br=[],bgc=[],bb=[];for(py=0;py<H;py++)for(px=0;px<W;px++)if(px<m||px>=W-m||py<m||py>=H-m){i=(py*W+px)*4;br.push(d[i]);bgc.push(d[i+1]);bb.push(d[i+2])}
+    var med=function(a){a.sort(function(p,q){return p-q});return a[a.length>>1]};bg=[med(br),med(bgc),med(bb)]}
+  var mask=new Uint8Array(W*H),cols=new Array(W).fill(0),rows=new Array(H).fill(0);
+  for(py=0;py<H;py++)for(px=0;px<W;px++){i=(py*W+px)*4;if(Math.abs(d[i]-bg[0])+Math.abs(d[i+1]-bg[1])+Math.abs(d[i+2]-bg[2])>70){mask[py*W+px]=1;cols[px]++;rows[py]++}}
+  var run=function(arr,len){var best=null,st=-1;for(var k=0;k<=arr.length;k++){var on=k<arr.length&&arr[k]/len>0.12;if(on&&st<0)st=k;if(!on&&st>=0){if(!best||k-st>best[1]-best[0]+1)best=[st,k-1];st=-1}}return best};
+  var rx=run(cols,H),ry=run(rows,W);if(!rx||!ry)return {bg:bg,box:null};
+  var x0=rx[0],x1=rx[1],y0=ry[0],y1=ry[1],n=0,sx=0,sy=0;for(py=y0;py<=y1;py++)for(px=x0;px<=x1;px++)if(mask[py*W+px]){n++;sx+=px;sy+=py}
+  var mx=sx/n,my=sy/n,cxx=0,cyy=0,cxy=0;for(py=y0;py<=y1;py++)for(px=x0;px<=x1;px++)if(mask[py*W+px]){var dx=px-mx,dy=py-my;cxx+=dx*dx;cyy+=dy*dy;cxy+=dx*dy}
+  // tighten to the rows and columns that are mostly note, so the crop holds no background
+  var bw=x1-x0+1,bh=y1-y0+1,cc=function(px){var c=0;for(var q=y0;q<=y1;q++)c+=mask[q*W+px];return c/bh},rc=function(py){var c=0;for(var q=x0;q<=x1;q++)c+=mask[py*W+q];return c/bw};
+  while(x0<x1&&cc(x0)<0.9)x0++;while(x1>x0&&cc(x1)<0.9)x1--;while(y0<y1&&rc(y0)<0.9)y0++;while(y1>y0&&rc(y1)<0.9)y1--;
+  if(x1-x0>40&&y1-y0>20){x0++;x1--;y0++;y1--}
+  var fill=0;for(py=y0;py<=y1;py++)for(px=x0;px<=x1;px++)fill+=mask[py*W+px];
+  return {bg:bg,box:{x:x0,y:y0,w:x1-x0+1,h:y1-y0+1},fill:fill/((x1-x0+1)*(y1-y0+1)),area:(x1-x0+1)*(y1-y0+1)/(W*H),theta:0.5*Math.atan2(2*cxy,cxx-cyy)}}
+function noteGeom(img){try{var w=img.naturalWidth,h=img.naturalHeight,k=480/Math.max(w,h),c=document.createElement('canvas'),x;
+  c.width=Math.round(w*k);c.height=Math.round(h*k);x=c.getContext('2d',{willReadFrequently:true});x.drawImage(img,0,0,c.width,c.height);
+  var a=noteMask(x,c.width,c.height);if(!a.box)return null;var th=Math.abs(a.theta)>0.006&&Math.abs(a.theta)<0.35?a.theta:0;
+  var Wr=Math.abs(w*Math.cos(th))+Math.abs(h*Math.sin(th)),Hr=Math.abs(w*Math.sin(th))+Math.abs(h*Math.cos(th)),g=a;
+  if(th){c.width=Math.round(Wr*k);c.height=Math.round(Hr*k);x=c.getContext('2d',{willReadFrequently:true});x.fillStyle='rgb('+a.bg.join(',')+')';x.fillRect(0,0,c.width,c.height);
+    x.translate(c.width/2,c.height/2);x.rotate(-th);x.scale(k,k);x.translate(-w/2,-h/2);x.drawImage(img,0,0);x.setTransform(1,0,0,1,0,0);g=noteMask(x,c.width,c.height,a.bg);if(!g.box)return null}
+  return {theta:th,Wr:Wr,Hr:Hr,x:g.box.x/k,y:g.box.y/k,w:g.box.w/k,h:g.box.h/k,fill:g.fill,area:g.area}}catch(e){return null}}
+function drawNote(img,g,outW,outH,maxBytes){return new Promise(function(res,rej){var c=document.createElement('canvas');c.width=outW;c.height=outH;var x=c.getContext('2d');
+  x.scale(outW/g.w,outH/g.h);x.translate(-g.x,-g.y);x.translate(g.Wr/2,g.Hr/2);x.rotate(-g.theta);x.translate(-img.naturalWidth/2,-img.naturalHeight/2);x.drawImage(img,0,0);
+  var q=0.86;(function go(){c.toBlob(function(b){if(!b)return rej(new Error('Could not read that photo.'));if(b.size>maxBytes&&q>0.45){q-=0.08;go()}else res(b)},'image/jpeg',q)})()})}
+/* cls: 'small' or 'large' for a raw note of standard size, else null. Returns {blob, how}: standard, crop or full. */
+async function noteOnly(file,cls){var full=function(){return shrink(file).then(function(b){return {blob:b,how:'full'}})};
+  try{var img=await loadImg(file),g=noteGeom(img);try{URL.revokeObjectURL(img.src)}catch(e){}
+    if(!g||g.fill<0.9||g.area<0.1||g.w<300||g.h<120)return await full();
+    var ar=g.w/g.h,std=NOTE_PX[cls];
+    if(std&&Math.abs(ar/(std[0]/std[1])-1)<=0.05)return {blob:await drawNote(img,g,std[0],std[1],500000),how:'standard'};
+    var k=Math.min(1,1600/Math.max(g.w,g.h));return {blob:await drawNote(img,g,Math.round(g.w*k),Math.round(g.h*k),500000),how:'crop'}}
+  catch(e){return await full()}}
+function noteClass(d,m){if(!d||d.grader||/fraction|military|colonial|confederate|continental|encased/i.test(d.type||''))return null;
+  var sc=m&&m.size_category?String(m.size_category).toLowerCase():'';if(sc==='small'||sc==='large')return sc;var y=parseInt(d.series,10);return y>=1928?'small':y>=1861&&y<1928?'large':null}
 async function readParts(file,side){var img=await loadImg(file),b=noteBox(img)||{x:0,y:0,w:img.naturalWidth,h:img.naturalHeight},wide=b.w>=b.h,out=[];
   out.push({side:side,part:'whole',blob:await cutJpeg(img,b.x,b.y,b.w,b.h,1568,330000)});
   if(wide){var hw=Math.round(b.w*0.56);out.push({side:side,part:'left half',blob:await cutJpeg(img,b.x,b.y,hw,b.h,1568,380000)});out.push({side:side,part:'right half',blob:await cutJpeg(img,b.x+b.w-hw,b.y,hw,b.h,1568,380000)})}
   else{var hh=Math.round(b.h*0.56);out.push({side:side,part:'top half',blob:await cutJpeg(img,b.x,b.y,b.w,hh,1568,380000)});out.push({side:side,part:'bottom half',blob:await cutJpeg(img,b.x,b.y+b.h-hh,b.w,hh,1568,380000)})}
   try{URL.revokeObjectURL(img.src)}catch(e){}return out}
 async function identify(front,back,where){var ses=await sb.auth.getSession(),tok=ses.data.session&&ses.data.session.access_token;
-  var got=await Promise.all([readParts(front,'front'),readParts(back,'back'),shrink(front),shrink(back)]),parts=got[0].concat(got[1]),images=[];
+  var got=await Promise.all([readParts(front,'front'),readParts(back,'back')]),parts=got[0].concat(got[1]),images=[];
   for(var i=0;i<parts.length;i++)images.push({side:parts[i].side,part:parts[i].part,data:await blobB64(parts[i].blob)});
   var r=await fetch('/api/vault-identify',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tok},body:JSON.stringify({images:images,media_type:'image/jpeg',context:where})});
-  var j={};try{j=await r.json()}catch(e){}if(!r.ok)throw new Error(j.error||'Could not read the photos.');j.blobF=got[2];j.blobB=got[3];return j}
+  var j={};try{j=await r.json()}catch(e){}if(!r.ok)throw new Error(j.error||'Could not read the photos.');return j}
 function varietyLines(v){if(!v||!v.both_sides)return '';var sz=function(x){return x==='micro'?' (small)':x==='macro'?' (large)':''},o=[];
   if(v.same_note===false)o.push('<div class="err">The back photo does not look like the back of this note. Check it.</div>');
   if(v.face_plate||v.back_plate)o.push('<div class="m">'+(v.face_plate?'Face plate '+esc(v.face_plate)+sz(v.face_plate_size):'Face plate not read')+' · '+(v.back_plate?'Back plate '+esc(v.back_plate)+sz(v.back_plate_size):'Back plate not read')+'</div>');
@@ -434,7 +471,8 @@ async function camBack(){var f=await camPick();if(!f)return;var b=$('ncam');if(!
     if(list.length===1||prim.length===1){var one=prim.length===1?prim[0]:list[0];N.rowId=one.row_id;$('nq').value=one.fr_number;if(prim.length===1&&vars.length)showPick(vars,'Other catalog rows for this note (optional)');else $('npick').classList.add('hide')}
     else if(list.length)showPick(prim.concat(vars));
     else if(d.friedberg){$('nq').value=d.friedberg;N.rowId=null}
-    if(S.ent.photos){[['front',j.blobF],['back',j.blobB]].forEach(function(x){if(!x[1])return;N.pending[x[0]]=x[1];N.remove[x[0]]=0;var bx=$('pb_'+x[0]);if(bx)bx.innerHTML='<img src="'+URL.createObjectURL(x[1])+'">'})}
+    if(S.ent.photos){var cls=noteClass(d,prim[0]||list[0]||j.matches[0]),sv=await Promise.all([noteOnly(N.camFront,cls),noteOnly(f,cls)]);N.crop={front:sv[0].how,back:sv[1].how};
+      [['front',sv[0].blob],['back',sv[1].blob]].forEach(function(x){if(!x[1]||!$('nsave'))return;N.pending[x[0]]=x[1];N.remove[x[0]]=0;var bx=$('pb_'+x[0]);if(bx)bx.innerHTML='<img src="'+URL.createObjectURL(x[1])+'">'})}
     $('nid').innerHTML='<div class="idbox">'+esc(idLine(d))+(N.slot&&!list.length&&j.matches.length?'<div class="err" style="margin-top:6px">This note does not look like it fits this slot.</div>':'')+(d.confidence&&d.confidence!=='high'?'<div class="m">Not fully sure: check the fields below.</div>':'')+varietyLines(j.variety)+(rawEst(d)?'<div class="m" style="margin-top:8px">Looks about <b>'+esc(rawEst(d))+'</b> (estimated from both photos). <button class="btn sec" type="button" id="nest" style="margin-top:6px">Use this grade</button></div>':'')+'</div>';
     if(rawEst(d)){var est=rawEst(d);$('nest').onclick=function(){$('ngd').value=est;$('ngr').value='Raw';N.gradeEst=est;this.textContent='Grade added';this.disabled=true}}
     vlog('camera_prefill',{matches:j.matches.length,slot:!!N.slot},S.col&&S.col.set_id,S.col&&S.col.id)}
@@ -491,7 +529,7 @@ async function saveNote(){
   var itemId=N.item?N.item.id:r.data.id,nph=0;
   try{for(var sd of ['front','back']){if(N.pending[sd]){$('nsave').textContent='Saving photos…';await putPhoto(itemId,sd,N.pending[sd]);nph++}else if(N.remove[sd]&&N.item)await dropPhoto(itemId,sd)}}
   catch(pe){e.textContent='Note saved, but a photo did not upload: '+(pe.message||pe);$('nsave').disabled=false;$('nsave').textContent='Save';N.item=N.item||{id:itemId};return}
-  vlog(N.item?'note_edited':'note_added',{catalog_number:d.catalog_number,charter:d.charter_number,star:d.is_star,grader:d.grader,grade:d.grade,from_slot:!!N.slot,photos:nph},S.col&&S.col.set_id,colId);
+  vlog(N.item?'note_edited':'note_added',{catalog_number:d.catalog_number,charter:d.charter_number,star:d.is_star,grader:d.grader,grade:d.grade,from_slot:!!N.slot,photos:nph,crop:N.crop||null},S.col&&S.col.set_id,colId);
   closeModal();await reloadView();if(wasNew&&!fromSlot)landed(itemId);
 }
 function landed(itemId){var i=S.all.find(function(x){return x.id===itemId});if(!i)return;var ids=(S.fitBy[itemId]||[]).filter(setById),mine=ids.filter(isStarted),oth=ids.filter(function(id){return !isStarted(id)});
