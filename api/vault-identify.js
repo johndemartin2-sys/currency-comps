@@ -39,14 +39,13 @@ function rowDistrict(r) {
 // Plain = the base number or a district of it ("1955", "1955-A", "2056A", "2056-D*"). Anything longer is a variety.
 function isPlain(r) { return /^[A-Z]{0,3}-?\d+-?[A-L]?\*?$/i.test(String(r.fr_number || "").trim()) || !/^\d/.test(String(r.fr_number || "").trim()); }
 function varietyLabel(r) {
-  const m = String(r.fr_number || "").toUpperCase().match(/^\d+-?[A-L]([A-Z]+)\*?$/);
-  if (!m || !/^(frn|federal reserve notes)/i.test(r.type || "")) return "";
-  const code = m[1], shade = /^1934/.test(String(r.series_designation || ""));
-  if (code === "LGS") return "light green seal";
-  if (code === "DGS") return "dark green seal";
-  if (!/^[ABM]+$/.test(code)) return "";
+  // The A/B codes are not a fixed shade code in the source census, so the seal shade is read from the row's own type text.
+  const fr = String(r.fr_number || "").toUpperCase(), t = String(r.type || "").toUpperCase();
+  const m = fr.match(/^\d+-?[A-L]([A-Z]+)\*?$/), code = m ? m[1] : "";
   const out = [];
-  for (const ch of code) { if (ch === "M") out.push("mule"); else if (shade) out.push(ch === "A" ? "light green seal" : "dark green seal"); }
+  if (/\bLGS\b/.test(t) || code === "LGS") out.push("light green seal");
+  else if (/\bDGS\b/.test(t) || code === "DGS") out.push("dark green seal");
+  if (/MULE/.test(t) || /^[AB]?M$/.test(code)) out.push("mule");
   return out.join(", ");
 }
 
