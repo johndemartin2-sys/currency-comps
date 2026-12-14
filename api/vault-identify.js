@@ -46,8 +46,8 @@ function varietyLabel(r) {
   if (/\bLGS\b/.test(t) || code === "LGS") out.push("light green seal");
   else if (/\bDGS\b/.test(t) || code === "DGS") out.push("dark green seal");
   if (/MULE/.test(t) || /^[AB]?M$/.test(code)) out.push("mule");
-  const width = { W: "wide", N: "narrow", WI: "wide I", WII: "wide II" }[code];
-  if (width) out.push(width);
+  const named = { W: "wide", N: "narrow", WI: "wide I", WII: "wide II", S: "specimen" }[code];
+  if (named) out.push(named);
   return out.join(", ");
 }
 
