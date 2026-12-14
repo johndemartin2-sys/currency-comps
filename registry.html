@@ -175,6 +175,8 @@ async function loadMine(){
   (S.cols||[]).forEach(function(c){if(c.set_id&&!S.fit[c.set_id])S.fit[c.set_id]={filled:{},total:0}});
   for(var sc of chunks(Object.keys(S.fit).map(Number),60)){var sl=await pageAll(function(){return sb.from('vault_slots').select('set_id').in('set_id',sc).order('id')});sl.forEach(function(x){S.fit[x.set_id].total++})}
 }
+function isStarted(id){return (S.cols||[]).some(function(c){return c.set_id===id})}
+function otherFits(){return Object.keys(S.fit||{}).map(Number).filter(function(id){return setById(id)&&fitN(id)&&!isStarted(id)})}
 function fitN(setId){var f=S.fit&&S.fit[setId];return f?Object.keys(f.filled).length:0}
 function invCol(){var c=(S.cols||[]).filter(function(x){return !x.set_id&&x.name==='My notes'});return c.length?c[c.length-1]:null}
 async function invId(){var c=invCol();if(c)return c.id;var r=await sb.from('vault_collections').insert({name:'My notes',set_id:null}).select('id,name,set_id,created_at').single();if(r.error)throw r.error;S.cols.push(r.data);return r.data.id}
@@ -226,15 +228,18 @@ function renderHome(){
   var h='<div class="tabs"><button class="tab'+(S.tab==='cols'?' on':'')+'" onclick="S.tab=\'cols\';renderHome()">My collection</button><button class="tab'+(S.tab==='sets'?' on':'')+'" onclick="S.tab=\'sets\';renderHome()">Browse sets</button></div>';
   if(S.tab==='cols'){
     var n=S.all.length,cam=S.ent&&S.ent.camera,inv=invCol();
-    var sids=Object.keys(S.fit).map(Number).filter(setById).sort(function(a,b){var fa=S.fit[a],fb=S.fit[b],pa=fa.total?fitN(a)/fa.total:0,pb=fb.total?fitN(b)/fb.total:0;return pb-pa||String(setById(a).name).localeCompare(setById(b).name,undefined,{numeric:true})});
+    var sids=Object.keys(S.fit).map(Number).filter(function(id){return setById(id)&&isStarted(id)}).sort(function(a,b){var fa=S.fit[a],fb=S.fit[b],pa=fa.total?fitN(a)/fa.total:0,pb=fb.total?fitN(b)/fb.total:0;return pb-pa||String(setById(a).name).localeCompare(setById(b).name,undefined,{numeric:true})});
     var groups=S.cols.filter(function(c){return !c.set_id&&!(inv&&c.id===inv.id)});
     h+='<div style="margin-bottom:10px"><h2>My collection</h2><div class="sub" style="margin:0">'+n+' note'+(n===1?'':'s')+' · '+sids.length+' set'+(sids.length===1?'':'s')+'</div></div>';
     h+=(cam?'<button class="btn cam" onclick="addNote();camNote()">📷 Add a note from a photo</button>':'')+'<button class="btn'+(cam?' sec':'')+' cam" onclick="addNote()">+ Add a note</button>';
-    if(!n&&!sids.length)h+='<div class="empty">No notes yet.<br>Add a note once and it fills every set it fits.</div>';
+    if(!n&&!sids.length)h+='<div class="empty">No notes yet.<br>Add a note once and it counts in every set you start.</div>';
     if(n)h+='<div class="card click" style="margin-top:12px" onclick="go(\'notes\')"><div class="row"><div><div class="t">All my notes</div><div class="m">'+n+' note'+(n===1?'':'s')+'</div></div><div class="m">Open ›</div></div></div>';
     if(sids.length)h+='<div class="cat-h">My sets</div>';
     sids.forEach(function(id){var st=setById(id),f=S.fit[id],k=fitN(id);
       h+='<div class="card click" onclick="go(\'myset\','+id+')"><div class="row" style="justify-content:flex-start;gap:12px"><div class="thumb" style="width:84px">'+ph(setImg(st),denOf(st.name)||'★')+'</div><div style="flex:1;min-width:0"><div class="t">'+esc(st.name)+'</div><div class="m">'+esc(st.kind)+'</div></div><div class="m">'+k+' / '+f.total+'</div></div><div class="bar"><i style="width:'+(f.total?Math.round(100*k/f.total):0)+'%"></i></div></div>'});
+    var oth=otherFits();
+    if(oth.length)h+='<div class="card click" onclick="showOthers()"><div class="row"><div><div class="t">Your notes also fit '+oth.length+' other set'+(oth.length===1?'':'s')+'</div><div class="m">Start any of them to track it here.</div></div><div class="m">See ›</div></div></div>';
+    else if(n&&!sids.length)h+='<div class="m" style="margin-top:10px">No sets started yet. Find one in Browse sets.</div>';
     h+='<div class="row cat-h"><span>My groups</span><span class="chip" onclick="newCol()">+ New group</span></div>';
     groups.forEach(function(c){var gn=S.counts[c.id]||0;h+='<div class="card click" onclick="go(\'col\',\''+c.id+'\')"><div class="row"><div><div class="t">'+esc(c.name)+'</div><div class="m">Own group · '+gn+' note'+(gn===1?'':'s')+'</div></div><div class="m">Open ›</div></div></div>'});
     if(!groups.length)h+='<div class="m">A group is your own list, with no checklist.</div>';
@@ -296,19 +301,24 @@ async function renderSetPreview(){
   app.innerHTML='<div class="empty">Loading…</div>';
   await loadSets();var st=setById(S.setId);if(!st){go('home');return}
   if(!S.fit)await loadCols();
-  var slots=await loadSlots(st.id),mine=(S.cols||[]).filter(function(c){return c.set_id===st.id}),have=mine.length||fitN(st.id);
+  var slots=await loadSlots(st.id),mine=(S.cols||[]).filter(function(c){return c.set_id===st.id}),have=mine.length,got=fitN(st.id);
   var stars=slots.filter(function(x){return x.star}).length,u=setImg(st);
   var h='<button class="back" onclick="go(\'home\')">‹ Browse sets</button>';
   h+='<div class="tile" style="cursor:default;margin-bottom:12px"><div class="ph">'+ph(u,denOf(st.name)||'★')+'</div></div>';
   h+='<h2>'+esc(st.name)+'</h2><div class="sub">'+esc(st.kind)+' · '+slots.length+' notes'+(stars?' ('+stars+' stars)':'')+'</div>';
   h+='<div class="list">'+slots.map(function(x){return '<div class="slot" style="cursor:default"><span class="p">'+x.pos+'</span><span class="l">'+esc(x.label)+'</span></div>'}).join('')+'</div>';
   h+='<div style="height:84px"></div><div style="position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--border);padding:12px 16px calc(12px + env(safe-area-inset-bottom));display:flex;gap:8px;justify-content:center;z-index:40">'+
-     (have?'<button class="btn" style="flex:1;max-width:420px" onclick="go(\'myset\','+st.id+')">Open my checklist</button>':'<button class="btn" style="flex:1;max-width:420px" id="pinb" onclick="pinSet('+st.id+')">Start this set</button>')+'</div>';
+     (have?'<button class="btn" style="flex:1;max-width:420px" onclick="go(\'myset\','+st.id+')">Open my checklist</button>':'<button class="btn" style="flex:1;max-width:420px" id="pinb" onclick="pinSet('+st.id+')">Start this set'+(got?' · you have '+got:'')+'</button>')+'</div>';
   app.innerHTML=h;
 }
 async function pinSet(id){var st=setById(id),b=$('pinb');if(b)b.disabled=true;var r=await sb.from('vault_collections').insert({name:st.name,set_id:id}).select('id').single();
   if(r.error){if(b){b.disabled=false;b.textContent='Could not start it. Try again'}return}vlog('collection_started',{own_group:false},id,r.data.id);S.tab='cols';go('myset',id)}
-async function unpinSet(id){var b=$('unpin');if(b&&!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again to remove';return}
+async function startHere(id,b){b.disabled=true;var st=setById(id),r=await sb.from('vault_collections').insert({name:st.name,set_id:id}).select('id,name,set_id,created_at').single();
+  if(r.error){b.disabled=false;b.textContent='Try again';return}S.cols.unshift(r.data);vlog('collection_started',{own_group:false,from:'fits'},id,r.data.id);b.textContent='Started ✓';if(S.view==='home')renderHome()}
+function fitRow(id,start){var st=setById(id),f=S.fit[id];return '<div class="card'+(start?'':' click')+'"'+(start?'':' onclick="closeModal();go(\'myset\','+id+')"')+'><div class="row"><div style="flex:1;min-width:0"><div class="t">'+esc(st.name)+'</div><div class="m">'+esc(st.kind)+' · '+fitN(id)+' / '+f.total+'</div></div>'+(start?'<button class="btn sec" onclick="startHere('+id+',this)">Start</button>':'<div class="m">Open ›</div>')+'</div></div>'}
+function showOthers(){var o=otherFits().sort(function(a,b){return fitN(b)/S.fit[b].total-fitN(a)/S.fit[a].total});
+  modal('<h2>Other sets your notes fit</h2><p class="m">Start a set to track it on your home screen.</p>'+o.map(function(id){return fitRow(id,true)}).join('')+'<div class="acts"><button class="btn sec" onclick="closeModal()">Close</button></div>')}
+async function unpinSet(id){var b=$('unpin');if(b&&!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again · notes stay';return}
   var cs=(S.cols||[]).filter(function(c){return c.set_id===id}).map(function(c){return c.id});if(cs.length){
     if(S.all.some(function(i){return cs.indexOf(i.collection_id)>=0})){var inv=await invId();await sb.from('vault_items').update({collection_id:inv}).in('collection_id',cs)}
     await sb.from('vault_collections').delete().in('id',cs)}
@@ -342,7 +352,7 @@ function drawCol(){
   var c=S.col,st=c.set_id&&setById(c.set_id),h='<button class="back" onclick="S.tab=\'cols\';go(\'home\')">‹ My collection</button>';
   var pinned=c.pseudo&&c.set_id&&(S.cols||[]).some(function(x){return x.set_id===c.set_id});
   if(st)h+='<div class="tile" style="cursor:default;margin-bottom:12px"><div class="ph">'+ph(setImg(st),denOf(st.name)||'★')+'</div></div>';
-  h+='<div class="row"><div><h2>'+esc(c.name)+'</h2><div class="sub" style="margin:0">'+(st?'Registry set · filled from all your notes':c.pseudo?S.items.length+' note'+(S.items.length===1?'':'s'):'Own group')+'</div></div>'+(c.pseudo?(pinned&&!fitN(c.set_id)?'<button class="ib" id="unpin" onclick="unpinSet('+c.set_id+')">Remove</button>':''):'<button class="ib" onclick="editCol()">Edit</button>')+'</div>';
+  h+='<div class="row"><div><h2>'+esc(c.name)+'</h2><div class="sub" style="margin:0">'+(st?'Registry set · filled from all your notes':c.pseudo?S.items.length+' note'+(S.items.length===1?'':'s'):'Own group')+'</div></div>'+(c.pseudo?(c.set_id?(pinned?'<button class="ib" id="unpin" onclick="unpinSet('+c.set_id+')">Remove</button>':'<button class="ib" id="pinb" onclick="pinSet('+c.set_id+')">Start</button>'):''):'<button class="ib" onclick="editCol()">Edit</button>')+'</div>';
   if(S.slots){
     var own=S.slots.filter(function(s){return ownedBy(s,S.items).length}).length,tot=S.slots.length;
     h+='<div class="card" style="margin-top:12px"><div class="row"><div class="t">'+own+' of '+tot+' filled</div><div class="m">'+(tot?Math.round(100*own/tot):0)+'%</div></div><div class="bar"><i style="width:'+(tot?100*own/tot:0)+'%"></i></div></div>';
@@ -452,10 +462,12 @@ async function saveNote(){
   vlog(N.item?'note_edited':'note_added',{catalog_number:d.catalog_number,charter:d.charter_number,star:d.is_star,grader:d.grader,grade:d.grade,from_slot:!!N.slot,photos:nph},S.col&&S.col.set_id,colId);
   closeModal();await reloadView();if(wasNew&&!fromSlot)landed(itemId);
 }
-function landed(itemId){var i=S.all.find(function(x){return x.id===itemId});if(!i)return;var ids=(S.fitBy[itemId]||[]).filter(setById);
-  modal('<h2>Note saved</h2>'+(ids.length?'<p class="m">It fills a slot in '+ids.length+' set'+(ids.length===1?'':'s')+':</p>'+ids.map(function(id){var st=setById(id),f=S.fit[id];return '<div class="card click" onclick="closeModal();go(\'myset\','+id+')"><div class="row"><div style="flex:1;min-width:0"><div class="t">'+esc(st.name)+'</div><div class="m">'+esc(st.kind)+'</div></div><div class="m">'+fitN(id)+' / '+f.total+'</div></div></div>'}).join(''):'<p class="m">'+(i.catalog_row_id==null?'It is in All my notes. Pick a catalog match on the note to place it in sets.':'It is in All my notes. No registry set takes this note yet.')+'</p>')+
+function landed(itemId){var i=S.all.find(function(x){return x.id===itemId});if(!i)return;var ids=(S.fitBy[itemId]||[]).filter(setById),mine=ids.filter(isStarted),oth=ids.filter(function(id){return !isStarted(id)});
+  modal('<h2>Note saved</h2>'+(mine.length?'<p class="m">It filled a slot in '+mine.length+' of your sets:</p>'+mine.map(function(id){return fitRow(id,false)}).join(''):'')+
+   (oth.length?'<p class="m" style="margin-top:12px">'+(mine.length?'It also fits ':'It fits ')+oth.length+' set'+(oth.length===1?'':'s')+' you have not started:</p>'+oth.map(function(id){return fitRow(id,true)}).join(''):'')+
+   (!ids.length?'<p class="m">'+(i.catalog_row_id==null?'It is in All my notes. Pick a catalog match on the note to place it in sets.':'It is in All my notes. No registry set takes this note yet.')+'</p>':'')+
    '<div class="acts"><button class="btn" onclick="closeModal();addNote()">+ Add another</button><button class="btn sec" onclick="closeModal()">Close</button></div>');
-  vlog('note_placed',{sets:ids.length},null,i.collection_id)}
+  vlog('note_placed',{sets:mine.length,other_sets:oth.length},null,i.collection_id)}
 function showNote(id){
   var i=S.items.find(function(x){return x.id===id});if(!i)return;
   var rows=[['Catalog number',i.catalog_number],['Charter',i.charter_number],['Star',i.is_star?'Yes':'No'],['Serial',i.serial],['Grading company',i.grader],['Grade',i.grade?i.grade+(i.grade_estimated?' (estimated from photo)':''):i.grade],['Cert number',i.cert_number],
