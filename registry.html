@@ -313,7 +313,7 @@ function drawCol(){
   }
   app.innerHTML=h;
 }
-function noteLine(i){return [i.grader&&i.grade?i.grader+' '+i.grade:(i.grade||''),i.serial?'#'+i.serial:''].filter(Boolean).join(' ')||'Owned'}
+function noteLine(i){return [(i.grader&&i.grade?i.grader+' '+i.grade:(i.grade||''))+(i.grade&&i.grade_estimated?' (est.)':''),i.serial?'#'+i.serial:''].filter(Boolean).join(' ')||'Owned'}
 function noteCard(i){return '<div class="card click" onclick="showNote(\''+i.id+'\')"><div class="t">'+esc(i.catalog_number||'Note')+(i.is_star?' ★':'')+(i.charter_number?' · Ch. '+esc(i.charter_number):'')+'</div><div class="m">'+esc(noteLine(i))+'</div></div>'}
 function slotTap(id){
   var s=S.slots.find(function(x){return x.id===id}),o=ownedBy(s,S.items);
@@ -340,15 +340,16 @@ function camPick(){return new Promise(function(res){[].slice.call(document.query
 async function identify(file,where){var blob=await shrink(file),ses=await sb.auth.getSession(),tok=ses.data.session&&ses.data.session.access_token;
   var r=await fetch('/api/vault-identify',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tok},body:JSON.stringify({image:await blobB64(blob),media_type:'image/jpeg',context:where})});
   var j={};try{j=await r.json()}catch(e){}if(!r.ok)throw new Error(j.error||'Could not read the photo.');j.blob=blob;return j}
+function rawEst(d){return (!d.grade&&!d.grader&&d.raw_grade_estimate)?String(d.raw_grade_estimate).trim().slice(0,30):''}
 function idLine(d){return [d.denomination,d.series&&('Series '+d.series),d.type,d.district&&('District '+d.district),d.star?'Star':'',d.friedberg&&('Fr. '+d.friedberg),d.grader&&[d.grader,d.grade].filter(Boolean).join(' ')].filter(Boolean).join(' · ')||'Could not tell what this note is.'}
 async function camBrowse(){var f=await camPick();if(!f)return;modal('<h2>Reading your photo…</h2><p class="m">This takes a few seconds.</p>');
   try{var j=await identify(f,'browse');var sets=j.sets.slice().sort(function(a,b){return (b.kind==='own')-(a.kind==='own')||String(a.name).localeCompare(b.name)});
-    modal('<h2>This looks like</h2><div class="idbox">'+esc(idLine(j.id))+'</div>'+(j.id.confidence&&j.id.confidence!=='high'?'<p class="m">Not fully sure: check it against the note.</p>':'')+
+    modal('<h2>This looks like</h2><div class="idbox">'+esc(idLine(j.id))+'</div>'+(rawEst(j.id)?'<p class="m">Looks about '+esc(rawEst(j.id))+' (estimated from photo).</p>':'')+(j.id.confidence&&j.id.confidence!=='high'?'<p class="m">Not fully sure: check it against the note.</p>':'')+
       (sets.length?'<h3 style="margin:14px 0 6px">'+sets.length+' set'+(sets.length===1?'':'s')+' it fits</h3>'+sets.slice(0,40).map(function(st){var x=S.sets.find(function(y){return y.id===st.id})||st;return setRow(x)}).join(''):'<p class="m" style="margin-top:12px">No registry set takes this note yet.</p>')+
       '<div class="acts"><button class="btn sec" onclick="closeModal()">Close</button><button class="btn sec" onclick="camBrowse()">Try another photo</button></div><p class="m">'+j.left+' camera searches left today.</p>');
     document.querySelectorAll('.sheet .sitem').forEach(function(d){var o=d.onclick;d.onclick=function(){closeModal();o&&o.call(d)}})}
   catch(e){modal('<h2>Camera search</h2><p class="err">'+esc(e.message)+'</p><div class="acts"><button class="btn sec" onclick="closeModal()">Close</button></div>')}}
-async function camNote(){var f=await camPick();if(!f)return;var b=$('ncam');b.disabled=true;b.textContent='Reading your photo…';$('nid').innerHTML='';
+async function camNote(){var f=await camPick();if(!f)return;var b=$('ncam');b.disabled=true;b.textContent='Reading your photo…';$('nid').innerHTML='';N.gradeEst=null;
   try{var j=await identify(f,'note'),d=j.id;
     if(d.serial)$('nse').value=d.serial;if(d.star!=null)$('nst').value=d.star?'1':'0';if(d.cert)$('nce').value=d.cert;if(d.grade)$('ngd').value=d.grade;if(d.charter)$('nch').value=d.charter;
     if(d.grader){var g=$('ngr'),o=[].slice.call(g.options).find(function(x){return x.value.toLowerCase()===String(d.grader).toLowerCase()});g.value=o?o.value:'Other'}else if(d.grader===null&&d.grade==null)$('ngr').value='Raw';
@@ -356,7 +357,8 @@ async function camNote(){var f=await camPick();if(!f)return;var b=$('ncam');b.di
     if(list.length===1){N.rowId=list[0].row_id;$('nq').value=list[0].fr_number;$('npick').classList.add('hide')}else if(list.length)showPick(list);
     else if(d.friedberg){$('nq').value=d.friedberg;N.rowId=null}
     if(S.ent.photos&&j.blob){N.pending.front=j.blob;N.remove.front=0;var bx=$('pb_front');if(bx)bx.innerHTML='<img src="'+URL.createObjectURL(j.blob)+'">'}
-    $('nid').innerHTML='<div class="idbox">'+esc(idLine(d))+(N.slot&&!list.length&&j.matches.length?'<div class="err" style="margin-top:6px">This note does not look like it fits this slot.</div>':'')+(d.confidence&&d.confidence!=='high'?'<div class="m">Not fully sure: check the fields below.</div>':'')+'</div>';
+    $('nid').innerHTML='<div class="idbox">'+esc(idLine(d))+(N.slot&&!list.length&&j.matches.length?'<div class="err" style="margin-top:6px">This note does not look like it fits this slot.</div>':'')+(d.confidence&&d.confidence!=='high'?'<div class="m">Not fully sure: check the fields below.</div>':'')+(rawEst(d)?'<div class="m" style="margin-top:8px">Looks about <b>'+esc(rawEst(d))+'</b> (estimated from photo). <button class="btn sec" type="button" id="nest" style="margin-top:6px">Use this grade</button></div>':'')+'</div>';
+    if(rawEst(d)){var est=rawEst(d);$('nest').onclick=function(){$('ngd').value=est;$('ngr').value='Raw';N.gradeEst=est;this.textContent='Grade added';this.disabled=true}}
     vlog('camera_prefill',{matches:j.matches.length,slot:!!N.slot},S.col&&S.col.set_id,S.col&&S.col.id)}
   catch(e){$('nid').innerHTML='<div class="err">'+esc(e.message)+'</div>'}
   b.disabled=false;b.textContent='📷 Fill from a photo'}
@@ -400,6 +402,7 @@ async function saveNote(){
   if(pp&&isNaN(+pp)){e.textContent='Price paid must be a number.';return}
   var d={collection_id:S.col.id,catalog_row_id:N.rowId,catalog_number:num||null,charter_number:$('nch').value.trim()||null,is_star:$('nst').value==='1',serial:$('nse').value.trim()||null,
     grader:$('ngr').value||null,grade:$('ngd').value.trim()||null,cert_number:$('nce').value.trim()||null,price_paid:pp?+pp:null,date_bought:$('ndb').value||null,private_notes:$('nno').value.trim()||null};
+  d.grade_estimated=!!d.grade&&((!!N.gradeEst&&d.grade===N.gradeEst)||(!!N.item&&N.item.grade_estimated===true&&d.grade===N.item.grade));
   $('nsave').disabled=true;
   var r=N.item?await sb.from('vault_items').update(Object.assign(d,{updated_at:new Date().toISOString()})).eq('id',N.item.id):await sb.from('vault_items').insert(d).select('id').single();
   if(r.error){e.textContent=r.error.message;$('nsave').disabled=false;return}
@@ -411,7 +414,7 @@ async function saveNote(){
 }
 function showNote(id){
   var i=S.items.find(function(x){return x.id===id});if(!i)return;
-  var rows=[['Catalog number',i.catalog_number],['Charter',i.charter_number],['Star',i.is_star?'Yes':'No'],['Serial',i.serial],['Grading company',i.grader],['Grade',i.grade],['Cert number',i.cert_number],
+  var rows=[['Catalog number',i.catalog_number],['Charter',i.charter_number],['Star',i.is_star?'Yes':'No'],['Serial',i.serial],['Grading company',i.grader],['Grade',i.grade?i.grade+(i.grade_estimated?' (estimated from photo)':''):i.grade],['Cert number',i.cert_number],
     ['Price paid',i.price_paid!=null?'$'+Number(i.price_paid).toLocaleString(undefined,{minimumFractionDigits:2}):''],['Date bought',i.date_bought],['Private notes',i.private_notes]].filter(function(r){return r[1]});
   var pp=S.ph[i.id]||{},imgs=['front','back'].filter(function(sd){return pp[sd]&&pp[sd].url}).map(function(sd){return '<a href="'+pp[sd].url+'" target="_blank"><img src="'+pp[sd].url+'" alt="'+sd+'"></a>'}).join('');
   modal((imgs?'<div class="nphotos">'+imgs+'</div>':'')+'<h2>'+esc(i.catalog_number||'Note')+(i.is_star?' ★':'')+'</h2><div class="kv">'+rows.map(function(r){return '<b>'+r[0]+'</b><span>'+esc(r[1])+'</span>'}).join('')+'</div>'+
