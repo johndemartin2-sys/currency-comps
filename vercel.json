@@ -1,5 +1,19 @@
 {
   "routes": [
-    { "src": "/", "has": [{ "type": "host", "value": "registry.currencycomps.com" }], "dest": "/registry.html" }
-  ]
+    {
+      "src": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "registry.currencycomps.com"
+        }
+      ],
+      "dest": "/registry.html"
+    }
+  ],
+  "functions": {
+    "api/vault-identify.js": {
+      "maxDuration": 30
+    }
+  }
 }

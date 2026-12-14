@@ -9,7 +9,7 @@ const MODEL = process.env.VAULT_VISION_MODEL || "claude-sonnet-5-5";
 const DAILY_CAP = 50;
 
 const PROMPT = `You are identifying a United States paper money note (or a graded holder containing one) from a photo.
-Return ONLY a JSON object, no other text, with these keys (null when not visible or not sure):
+Report these fields (null when not visible or not sure):
 {"type": "e.g. Silver Certificate, Federal Reserve Note, Legal Tender, National Bank Note, Gold Certificate, Fractional, Military Payment Certificate",
  "denomination": "e.g. $1",
  "series": "series exactly as printed, e.g. 1935A or 1934D",
@@ -50,22 +50,45 @@ module.exports = async (req, res) => {
     if (image.length > 2800000) return json(res, 413, { error: "Photo too large." });
     if (!process.env.ANTHROPIC_API_KEY) return json(res, 503, { error: "Camera search is not set up yet." });
 
-    const ar = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-api-key": process.env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({
-        model: MODEL, max_tokens: 600,
-        messages: [{ role: "user", content: [
-          { type: "image", source: { type: "base64", media_type: media_type || "image/jpeg", data: image } },
-          { type: "text", text: PROMPT },
-        ] }],
-      }),
-    });
-    const aj = await ar.json();
-    if (!ar.ok) { console.error("anthropic", ar.status, aj && aj.error); return json(res, 502, { error: "Could not read the photo right now. Try again." }); }
-    const text = (aj.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
-    let id = {};
-    try { id = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)); } catch (e) { id = {}; }
+    // Ask for the answer as a structured form, so the reply is always readable. One retry if it comes back empty.
+    const KEYS = ["type","denomination","series","friedberg","district","star","serial","grader","grade","raw_grade_estimate","cert","charter","confidence","notes"];
+    const props = {}; KEYS.forEach((k) => { props[k] = k === "star" ? { type: ["boolean", "null"] } : { type: ["string", "null"] }; });
+    const ask = async () => {
+      const r = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-api-key": process.env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" },
+        body: JSON.stringify({
+          model: MODEL, max_tokens: 1024,
+          tools: [{ name: "report_note", description: "Report what the note in the photo is.", input_schema: { type: "object", properties: props, required: ["denomination", "series", "type", "confidence"] } }],
+          tool_choice: { type: "tool", name: "report_note" },
+          messages: [{ role: "user", content: [
+            { type: "image", source: { type: "base64", media_type: media_type || "image/jpeg", data: image } },
+            { type: "text", text: PROMPT },
+          ] }],
+        }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { console.error("anthropic", r.status, j && j.error); return { ok: false, status: r.status, why: "api_" + r.status }; }
+      const tu = (j.content || []).find((c) => c.type === "tool_use" && c.input && typeof c.input === "object");
+      let got = tu ? tu.input : null;
+      if (!got) { // fallback: read a JSON object out of any text reply
+        const text = (j.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
+        try { got = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)); } catch (e) { got = null; }
+      }
+      const filled = got && KEYS.some((k) => got[k] != null && got[k] !== "" && k !== "star" && k !== "notes" && k !== "confidence");
+      return { ok: true, id: got || {}, filled: !!filled, why: got ? (filled ? null : "nothing_read") : "no_form_" + (j.stop_reason || "unknown") };
+    };
+    let res1 = await ask(), tries = 1;
+    if (!res1.ok || !res1.filled) { tries = 2; const res2 = await ask(); if (res2.ok && (res2.filled || !res1.ok)) res1 = res2; }
+    if (!res1.ok) {
+      await supabase.from("vault_log").insert({ user_id: uid, event: "camera_failed", detail: { where: context || null, failed: res1.why, tries } });
+      return json(res, 502, { error: "Could not read the photo right now. Try again." });
+    }
+    const id = res1.id;
+    if (!res1.filled) {
+      await supabase.from("vault_log").insert({ user_id: uid, event: "camera_failed", detail: { where: context || null, failed: res1.why, tries, confidence: id.confidence || null } });
+      return json(res, 422, { error: "Could not make out the note in that photo. Fill the frame with the note, avoid glare, and try again." });
+    }
 
     // Catalog match: Friedberg number first, then denomination + series + type.
     const cols = "row_id,fr_number,denomination,series_designation,series_year,type";
@@ -113,7 +136,7 @@ module.exports = async (req, res) => {
     await supabase.from("vault_log").insert({
       user_id: uid, event: "camera_search",
       detail: { where: context || null, friedberg: id.friedberg || null, series: id.series || null, denomination: id.denomination || null,
-        confidence: id.confidence || null, grade_estimate: !!id.raw_grade_estimate, catalog_matches: rows.length, sets: sets.length },
+        confidence: id.confidence || null, grade_estimate: !!id.raw_grade_estimate, tries, catalog_matches: rows.length, sets: sets.length },
     });
 
     return json(res, 200, { id, matches: rows, sets, left: DAILY_CAP - (count || 0) - 1 });
