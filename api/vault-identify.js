@@ -27,6 +27,29 @@ Return ONLY a JSON object, no other text, with these keys (null when not visible
 
 function json(res, code, body) { res.status(code).json(body); }
 
+// Which Federal Reserve district a catalog row is for: its district field, else the letter after the number.
+function rowDistrict(r) {
+  const d = String(r.district || "").trim().toUpperCase();
+  if (/^[A-L]$/.test(d)) return d;
+  const dl = String(r.districts_letters || "").trim().toUpperCase();
+  if (/^[A-L]$/.test(dl)) return dl;
+  const m = String(r.fr_number || "").toUpperCase().match(/^\d+-?([A-L])/);
+  return m ? m[1] : null;
+}
+// Plain = the base number or a district of it ("1955", "1955-A", "2056A", "2056-D*"). Anything longer is a variety.
+function isPlain(r) { return /^[A-Z]{0,3}-?\d+-?[A-L]?\*?$/i.test(String(r.fr_number || "").trim()) || !/^\d/.test(String(r.fr_number || "").trim()); }
+function varietyLabel(r) {
+  const m = String(r.fr_number || "").toUpperCase().match(/^\d+-?[A-L]([A-Z]+)\*?$/);
+  if (!m || !/^(frn|federal reserve notes)/i.test(r.type || "")) return "";
+  const code = m[1], shade = /^1934/.test(String(r.series_designation || ""));
+  if (code === "LGS") return "light green seal";
+  if (code === "DGS") return "dark green seal";
+  if (!/^[ABM]+$/.test(code)) return "";
+  const out = [];
+  for (const ch of code) { if (ch === "M") out.push("mule"); else if (shade) out.push(ch === "A" ? "light green seal" : "dark green seal"); }
+  return out.join(", ");
+}
+
 module.exports = async (req, res) => {
   if (req.method !== "POST") { res.setHeader("Allow", "POST"); return json(res, 405, { error: "Method not allowed" }); }
   try {
@@ -87,7 +110,7 @@ module.exports = async (req, res) => {
     }
 
     // Catalog match: Friedberg number first, then denomination + series + type.
-    const cols = "row_id,fr_number,denomination,series_designation,series_year,type";
+    const cols = "row_id,fr_number,denomination,series_designation,series_year,type,district,districts_letters";
     let rows = [];
     if (id.friedberg) {
       const { data: canon } = await supabase.rpc("fr_canon", { p_raw: String(id.friedberg) });
@@ -106,18 +129,23 @@ module.exports = async (req, res) => {
         : /national/.test(t) ? /^national/i : /fraction/.test(t) ? /^fraction/i : /military/.test(t) ? /^military/i : null;
       if (fam) { const f = rows.filter((r) => fam.test(r.type || "")); if (f.length) rows = f; }
       if (id.district && rows.length > 1) {
-        const d = String(id.district).toUpperCase();
-        const byDist = rows.filter((r) => String(r.fr_number).replace(/\*$/, "").toUpperCase().endsWith(d));
+        const d = String(id.district).trim().toUpperCase().slice(0, 1);
+        const byDist = rows.filter((r) => rowDistrict(r) === d);
         if (byDist.length) rows = byDist;
       }
-      rows = rows.slice(0, 40);
     }
+    // Plain rows (the note itself, or its district) come first; variety rows are optional extras.
+    rows.forEach((r) => { r.variety = !isPlain(r); r.variety_label = r.variety ? varietyLabel(r) : ""; });
+    rows.sort((a, b) => (a.variety - b.variety) || String(a.fr_number).localeCompare(String(b.fr_number), undefined, { numeric: true }));
+    rows = rows.slice(0, 40);
+    const primary = rows.filter((r) => !r.variety);
+    const setRows = primary.length ? primary : rows;
 
     // Registry sets that accept those notes (with the star flag).
     let sets = [];
-    if (rows.length) {
+    if (setRows.length) {
       const { data: acc } = await supabase.from("vault_slot_accepts").select("slot_id,star")
-        .in("catalog_row_id", rows.map((r) => r.row_id)).eq("star", !!id.star).limit(2000);
+        .in("catalog_row_id", setRows.map((r) => r.row_id)).eq("star", !!id.star).limit(2000);
       const slotIds = [...new Set((acc || []).map((a) => a.slot_id))];
       if (slotIds.length) {
         const { data: sl } = await supabase.from("vault_slots").select("set_id").in("id", slotIds.slice(0, 1000));
