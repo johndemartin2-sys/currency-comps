@@ -9,7 +9,7 @@ const MODEL = process.env.VAULT_VISION_MODEL || "claude-sonnet-5-5";
 const DAILY_CAP = 50;
 
 const PROMPT = `You are identifying a United States paper money note (or a graded holder containing one) from a photo.
-Report these fields (null when not visible or not sure):
+Return ONLY a JSON object, no other text, with these keys (null when not visible or not sure):
 {"type": "e.g. Silver Certificate, Federal Reserve Note, Legal Tender, National Bank Note, Gold Certificate, Fractional, Military Payment Certificate",
  "denomination": "e.g. $1",
  "series": "series exactly as printed, e.g. 1935A or 1934D",
@@ -52,15 +52,12 @@ module.exports = async (req, res) => {
 
     // Ask for the answer as a structured form, so the reply is always readable. One retry if it comes back empty.
     const KEYS = ["type","denomination","series","friedberg","district","star","serial","grader","grade","raw_grade_estimate","cert","charter","confidence","notes"];
-    const props = {}; KEYS.forEach((k) => { props[k] = k === "star" ? { type: ["boolean", "null"] } : { type: ["string", "null"] }; });
     const ask = async () => {
       const r = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
         headers: { "content-type": "application/json", "x-api-key": process.env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" },
         body: JSON.stringify({
           model: MODEL, max_tokens: 1024,
-          tools: [{ name: "report_note", description: "Report what the note in the photo is.", input_schema: { type: "object", properties: props, required: ["denomination", "series", "type", "confidence"] } }],
-          tool_choice: { type: "tool", name: "report_note" },
           messages: [{ role: "user", content: [
             { type: "image", source: { type: "base64", media_type: media_type || "image/jpeg", data: image } },
             { type: "text", text: PROMPT },
@@ -68,25 +65,24 @@ module.exports = async (req, res) => {
         }),
       });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) { console.error("anthropic", r.status, j && j.error); return { ok: false, status: r.status, why: "api_" + r.status }; }
-      const tu = (j.content || []).find((c) => c.type === "tool_use" && c.input && typeof c.input === "object");
-      let got = tu ? tu.input : null;
-      if (!got) { // fallback: read a JSON object out of any text reply
-        const text = (j.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
-        try { got = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)); } catch (e) { got = null; }
-      }
+      if (!r.ok) { console.error("anthropic", r.status, j && j.error); return { ok: false, status: r.status, why: "api_" + r.status, msg: String((j && j.error && j.error.message) || "").slice(0, 200) }; }
+      const text = (j.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
+      let got = null;
+      try { got = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)); } catch (e) { got = null; }
+      if (got && typeof got !== "object") got = null;
+      const shape = { stop: j.stop_reason || null, len: text.length, brace: text.indexOf("{") >= 0, closed: text.lastIndexOf("}") > text.indexOf("{"), blocks: (j.content || []).map((c) => c.type).join(",") };
       const filled = got && KEYS.some((k) => got[k] != null && got[k] !== "" && k !== "star" && k !== "notes" && k !== "confidence");
-      return { ok: true, id: got || {}, filled: !!filled, why: got ? (filled ? null : "nothing_read") : "no_form_" + (j.stop_reason || "unknown") };
+      return { ok: true, id: got || {}, filled: !!filled, why: got ? (filled ? null : "nothing_read") : "unreadable_reply", shape };
     };
-    let res1 = await ask(), tries = 1;
+    let res1 = await ask(), tries = 1; const first = res1;
     if (!res1.ok || !res1.filled) { tries = 2; const res2 = await ask(); if (res2.ok && (res2.filled || !res1.ok)) res1 = res2; }
     if (!res1.ok) {
-      await supabase.from("vault_log").insert({ user_id: uid, event: "camera_failed", detail: { where: context || null, failed: res1.why, tries } });
+      await supabase.from("vault_log").insert({ user_id: uid, event: "camera_failed", detail: { where: context || null, failed: res1.why, tries, msg: res1.msg || null } });
       return json(res, 502, { error: "Could not read the photo right now. Try again." });
     }
     const id = res1.id;
     if (!res1.filled) {
-      await supabase.from("vault_log").insert({ user_id: uid, event: "camera_failed", detail: { where: context || null, failed: res1.why, tries, confidence: id.confidence || null } });
+      await supabase.from("vault_log").insert({ user_id: uid, event: "camera_failed", detail: { where: context || null, failed: res1.why, tries, confidence: id.confidence || null, shape: res1.shape || null } });
       return json(res, 422, { error: "Could not make out the note in that photo. Fill the frame with the note, avoid glare, and try again." });
     }
 
@@ -136,7 +132,7 @@ module.exports = async (req, res) => {
     await supabase.from("vault_log").insert({
       user_id: uid, event: "camera_search",
       detail: { where: context || null, friedberg: id.friedberg || null, series: id.series || null, denomination: id.denomination || null,
-        confidence: id.confidence || null, grade_estimate: !!id.raw_grade_estimate, tries, catalog_matches: rows.length, sets: sets.length },
+        confidence: id.confidence || null, grade_estimate: !!id.raw_grade_estimate, tries, first_try: tries > 1 ? { why: first.why, msg: first.msg || null, shape: first.shape || null } : null, catalog_matches: rows.length, sets: sets.length },
     });
 
     return json(res, 200, { id, matches: rows, sets, left: DAILY_CAP - (count || 0) - 1 });
