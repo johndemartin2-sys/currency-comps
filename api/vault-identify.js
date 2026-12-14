@@ -141,7 +141,7 @@ module.exports = async (req, res) => {
     }
 
     // Catalog match: Friedberg number first, then denomination + series + type.
-    const cols = "row_id,fr_number,denomination,series_designation,series_year,type,district,districts_letters";
+    const cols = "row_id,fr_number,denomination,series_designation,series_year,type,district,districts_letters,size_category";
     let rows = [];
     if (id.friedberg) {
       const { data: canon } = await supabase.rpc("fr_canon", { p_raw: String(id.friedberg) });
