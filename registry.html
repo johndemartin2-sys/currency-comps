@@ -332,7 +332,11 @@ async function delCol(){var b=$('delc');if(!b.dataset.sure){b.dataset.sure=1;b.t
 
 /* ---------- camera search ---------- */
 function blobB64(b){return new Promise(function(res){var r=new FileReader();r.onload=function(){res(String(r.result).split(',')[1])};r.readAsDataURL(b)})}
-function camPick(){return new Promise(function(res){var i=document.createElement('input');i.type='file';i.accept='image/*';i.setAttribute('capture','environment');i.onchange=function(){res(i.files&&i.files[0])};i.click()})}
+function camPick(){return new Promise(function(res){[].slice.call(document.querySelectorAll('input.campick')).forEach(function(x){x.remove()});
+  var i=document.createElement('input'),done=false;i.type='file';i.accept='image/*';i.className='campick';i.setAttribute('capture','environment');i.style.cssText='position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0';
+  function fin(f){if(done)return;done=true;res(f);setTimeout(function(){i.remove()},0)}
+  i.addEventListener('change',function(){fin(i.files&&i.files[0])});i.addEventListener('cancel',function(){fin(null)});
+  document.body.appendChild(i);i.click()})}
 async function identify(file,where){var blob=await shrink(file),ses=await sb.auth.getSession(),tok=ses.data.session&&ses.data.session.access_token;
   var r=await fetch('/api/vault-identify',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tok},body:JSON.stringify({image:await blobB64(blob),media_type:'image/jpeg',context:where})});
   var j={};try{j=await r.json()}catch(e){}if(!r.ok)throw new Error(j.error||'Could not read the photo.');j.blob=blob;return j}
