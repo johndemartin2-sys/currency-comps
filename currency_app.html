@@ -1983,12 +1983,12 @@ function logSearch(resultCount) {
       var exp=st.trial_expires_at ? Date.parse(st.trial_expires_at) : 0;
       var offer=st.offer_until ? Date.parse(st.offer_until) : 0;
       var offerOn = offer>now;
-      if(abtn) abtn.style.display = offerOn ? '' : 'none';
+      if(abtn){ abtn.style.display=''; abtn.textContent = offerOn ? 'Annual for $229 (save $41)' : 'Annual for $270'; }
       if(exp>now){
         if(bar) bar.style.display='flex';
         if(txt) txt.textContent='Free trial: '+ccTrialLeft(exp-now)+' left.';
       } else {
-        if(bar) bar.style.display = offerOn ? 'flex' : 'none';
+        if(bar) bar.style.display='flex';
         if(txt) txt.textContent='Your free day has ended.' + (offerOn ? ' Annual offer ends in '+ccTrialLeft(offer-now)+'.' : '');
         if(title) title.textContent='Your free day has ended';
         if(sub) sub.textContent = offerOn
