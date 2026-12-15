@@ -1,6 +1,13 @@
 {
   "routes": [
     {
+      "src": "/[Ff][Rr][Ee][Ee]1/?",
+      "status": 302,
+      "headers": {
+        "Location": "/currency_app.html?trial=vid1&src=free1"
+      }
+    },
+    {
       "src": "/",
       "has": [
         {
