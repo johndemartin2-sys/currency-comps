@@ -483,6 +483,21 @@ async function camBack(){var f=await camPick();if(!f)return;var b=$('ncam');if(!
   catch(e){$('nid').innerHTML='<div class="err">'+esc(e.message)+'</div>'}
   b=$('ncam');if(!b)return;N.camFront=null;b.disabled=false;b.textContent='📷 Fill from a photo';b.setAttribute('onclick','camNote()')}
 
+/* edit screen: estimate a grade from the note's saved (or just-picked) front and back photos */
+async function gradeFromPhotos(){var b=$('ngest'),box=$('ngid');if(!b||!box)return;var cur=(N.item&&S.ph[N.item.id])||{};
+  var src=function(sd){if(N.pending[sd])return Promise.resolve(N.pending[sd]);if(N.remove[sd]||!cur[sd]||!cur[sd].url)return Promise.resolve(null);
+    return fetch(cur[sd].url).then(function(r){if(!r.ok)throw new Error('Could not load the saved photo. Close this note and open it again.');return r.blob()})};
+  b.disabled=true;b.textContent='Reading both sides…';box.innerHTML='';
+  try{var ph=await Promise.all([src('front'),src('back')]);if(!ph[0]||!ph[1])throw new Error('Add the front and back photos first. The grade is estimated from both sides.');
+    var j=await identify(ph[0],ph[1],'grade'),d=j.id||{},est=rawEst(d),slab=d.grader&&d.grade?String(d.grade).trim().slice(0,30):'';
+    if(!$('ngid'))return;
+    if(est||slab){box.innerHTML='<div class="idbox"><div class="m">'+(slab?'The holder reads <b>'+esc(d.grader+' '+slab)+'</b>.':'Looks about <b>'+esc(est)+'</b> (estimated from both photos).')+' <button class="btn sec" type="button" id="nguse" style="margin-top:6px">Use this grade</button></div></div>';
+      $('nguse').onclick=function(){if(slab){var g=$('ngr'),o=[].slice.call(g.options).find(function(x){return x.value.toLowerCase()===String(d.grader).toLowerCase()});g.value=o?o.value:'Other';$('ngd').value=slab;N.gradeEst=null}else{$('ngd').value=est;$('ngr').value='Raw';N.gradeEst=est}this.textContent='Grade added';this.disabled=true}}
+    else box.innerHTML='<div class="m">Could not judge a grade from these photos. You can type one in the Grade box.</div>';
+    vlog('grade_from_photos',{estimate:!!est,holder:!!slab},S.col&&S.col.set_id,S.col&&S.col.id)}
+  catch(e){if($('ngid'))$('ngid').innerHTML='<div class="err">'+esc(e.message)+'</div>'}
+  b=$('ngest');if(b){b.disabled=false;b.textContent='Estimate grade from the photos'}}
+
 /* ---------- notes ---------- */
 var N={};
 async function addNote(slotId,itemId){
@@ -494,6 +509,7 @@ async function addNote(slotId,itemId){
    '<div class="g2"><div><label>Charter number (Nationals)</label><input class="in" id="nch" inputmode="numeric" value="'+v('charter_number')+'"></div><div><label>Star / replacement</label><select class="in" id="nst"><option value="0">No</option><option value="1"'+((it?it.is_star:s&&s.star)?' selected':'')+'>Yes</option></select></div></div>'+
    '<label>Serial number</label><input class="in" id="nse" placeholder="'+(s&&s.block?'Block '+esc(s.block)+(s.block[0]==='*'?' · e.g. *12345678'+esc(s.block[1]):' · e.g. '+esc(s.block[0])+'12345678'+esc(s.block[1])):'')+'" value="'+v('serial')+'">'+(s&&s.block?'<div class="m" style="margin-top:4px">Fills this slot once the serial is entered.</div>':'')+
    '<div class="g2"><div><label>Grading company</label><select class="in" id="ngr">'+['','PMG','PCGS Banknote','CGA','Raw','Other'].map(function(g){return '<option'+((it&&it.grader===g)?' selected':'')+'>'+g+'</option>'}).join('')+'</select></div><div><label>Grade</label><input class="in" id="ngd" placeholder="e.g. 64 EPQ" value="'+v('grade')+'"></div></div>'+
+   (it&&S.ent&&S.ent.camera?'<button class="btn sec" type="button" id="ngest" onclick="gradeFromPhotos()" style="margin-top:8px">Estimate grade from the photos</button><div id="ngid"></div>':'')+
    '<label>Cert number</label><input class="in" id="nce" value="'+v('cert_number')+'">'+
    '<div class="g2"><div><label>Price paid ($)</label><input class="in" id="npp" inputmode="decimal" value="'+v('price_paid')+'"></div><div><label>Date bought</label><input class="in" id="ndb" type="date" value="'+v('date_bought')+'"></div></div>'+
    '<label>Private notes</label><textarea class="in" id="nno" rows="3">'+v('private_notes')+'</textarea>'+photoPicker(it)+
