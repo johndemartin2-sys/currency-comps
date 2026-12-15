@@ -3284,6 +3284,13 @@ async function readParts(file,side){var img=await loadImg(file),b=noteBox(img)||
       var known={PMG:1,PCGS:1,CGA:1,Legacy:1,CGC:1,ANACS:1,NGC:1},who=known[gc]?gc:(m?(m[1].toLowerCase()==='legacy'?'Legacy':m[1].toUpperCase()):'');
       if(raw)who='Raw';else if(!who&&(gc==='raw'||gtxt))who='Raw';
       var grade=who&&who!=='Raw'?gtxt.replace(CO,'').trim():gtxt;
+      /* graded notes: one standard grade wording built from the stored number; kept as written if the text carries a different number */
+      if(who&&who!=='Raw'&&gn!=null){var n=Number(gn),nm=n<=1?'Poor':n===2?'Fair':n===3?'AG':n<=6?'G':n<=10?'VG':n<=15?'F':n<=35?'VF':n<=45?'XF':n<=58?'AU':'Unc';
+        var STD={1:1,2:1,3:1,4:1,6:1,8:1,10:1,12:1,15:1,20:1,25:1,30:1,35:1,40:1,45:1,50:1,53:1,55:1,58:1,60:1,61:1,62:1,63:1,64:1,65:1,66:1,67:1,68:1,69:1,70:1};
+        var nums=(grade.match(/\d+/g)||[]).map(Number),clash=nums.length&&nums.indexOf(n)<0;
+        if(STD[n]&&!clash){var q=(r.ppq_epq==='PPQ'||r.ppq_epq==='EPQ')?r.ppq_epq:((grade.match(/(EPQ|PPQ)/i)||[])[1]||'').toUpperCase();
+          var ql=/\bnet\b/i.test(grade)?' Net':/apparent/i.test(grade)?' Apparent':/details/i.test(grade)?' Details':'';
+          grade=nm+' '+n+(q?' '+q:'')+(/\d\s*(?:EPQ|PPQ)?\s*\*/i.test(grade)?'*':'')+ql}}
       if(grade.length>20)grade=grade.replace(/Uncirculated/gi,'Unc').replace(/\s+/g,' ');
       var meta=[when(r.sold_on),SRC[r.source]||''].filter(Boolean).join(' · ');
       var fr=r.display_fr?String(r.display_fr):'',ty=r.series_canonical||r.display_type||r.series_type||'';
