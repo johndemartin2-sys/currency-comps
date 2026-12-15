@@ -59,7 +59,11 @@ a{color:inherit;text-decoration:none}
 .hero h1 em{color:var(--gold);font-style:normal}
 .hero p.sub{font-size:clamp(16px,2.2vw,20px);color:var(--text2);max-width:620px;margin:0 auto 36px}
 .cta-row{display:flex;gap:14px;justify-content:center;flex-wrap:wrap}
-.sources{margin-top:42px;color:var(--muted);font-size:13px;letter-spacing:.5px}
+.hero-stats{display:flex;gap:14px 44px;justify-content:center;flex-wrap:wrap;margin-top:38px}
+.hero-stats div{min-width:150px;max-width:210px}
+.hero-stats b{display:block;font-family:var(--font-display);font-weight:800;font-size:clamp(24px,3.4vw,34px);color:var(--gold);line-height:1.15}
+.hero-stats span{display:block;color:var(--text2);font-size:13.5px;margin-top:4px}
+.sources{margin-top:30px;color:var(--muted);font-size:13px;letter-spacing:.5px}
 .sources b{color:var(--text2);font-weight:600}
 section{padding:72px 0}
 .sec-head{text-align:center;max-width:640px;margin:0 auto 48px}
@@ -131,12 +135,17 @@ footer{border-top:1px solid var(--border);padding:34px 0;color:var(--muted);font
     <div class="wrap">
       <span class="eyebrow">Real Auction Data &middot; U.S. Paper Money</span>
       <h1>Price any note with <em>real</em> auction comps &mdash; in seconds.</h1>
-      <p class="sub">Currency Comps pulls verified sale results from the major auction houses so collectors and dealers can value, compare, and bid with confidence.</p>
+      <p class="sub">Currency Comps pulls verified sale results from the major auction houses and eBay sold listings so collectors and dealers can value, compare, and bid with confidence.</p>
       <div class="cta-row">
         <a class="btn btn-gold btn-lg" href="#pricing">Get Started</a>
         <a class="btn btn-ghost btn-lg" href="https://comps.jdmstrategy.com/currency_app.html">Log in &rarr;</a>
       </div>
-      <div class="sources">Aggregated from the major U.S. currency auction houses</div>
+      <div class="hero-stats">
+        <div><b>1.1 million+</b><span>sales you can search</span></div>
+        <div><b>225,000+</b><span>eBay sold comps, graded and raw</span></div>
+        <div><b>325,000+</b><span>sales added or refreshed in the latest update</span></div>
+      </div>
+      <div class="sources">Aggregated from the major U.S. currency auction houses and eBay sold listings</div>
     </div>
   </section>
 
@@ -149,7 +158,7 @@ footer{border-top:1px solid var(--border);padding:34px 0;color:var(--muted);font
       <div class="grid">
         <div class="card"><div class="ico">&#128269;</div><h3>Deep Filtering</h3><p>Narrow by Friedberg number, denomination, type, grade, grading company, PPQ/EPQ, state, charter number, date range and more.</p></div>
         <div class="card"><div class="ico">&#128202;</div><h3>Instant Estimates</h3><p>See mean, low/high and sample size for any matching set of notes so you know exactly where a piece should price.</p></div>
-        <div class="card"><div class="ico">&#127963;&#65039;</div><h3>Trusted Sources</h3><p>Results drawn directly from the major U.S. currency auction houses &mdash; the names the market actually trusts.</p></div>
+        <div class="card"><div class="ico">&#127963;&#65039;</div><h3>Trusted Sources</h3><p>Results drawn directly from the major U.S. currency auction houses &mdash; the names the market actually trusts &mdash; plus eBay sold listings, with raw sales clearly marked.</p></div>
         <div class="card"><div class="ico">&#11088;</div><h3>Star Notes &amp; Specials</h3><p>Flag and filter star notes, plus every major series from Nationals to Legal Tender, Silver Certificates and more.</p></div>
         <div class="card"><div class="ico">&#9889;</div><h3>Built for Speed</h3><p>A clean, fast interface that gets you from question to comp without spreadsheets or guesswork.</p></div>
         <div class="card"><div class="ico">&#127769;</div><h3>Light &amp; Dark</h3><p>Work the way you like &mdash; a refined dark theme by default with a one-tap light mode.</p></div>
@@ -161,8 +170,9 @@ footer{border-top:1px solid var(--border);padding:34px 0;color:var(--muted);font
     <div class="wrap">
       <div class="sec-head"><h2>What's New</h2><p>We ship improvements constantly. Here's the latest.</p></div>
       <div class="new-wrap">
-        <span class="tag">Latest &middot; v3.0</span>
+        <span class="tag">Latest &middot; v3.1</span>
         <ul class="changelog">
+          <li><span class="v">v3.1</span><span class="d"><b>Faster on your phone, more sales in every search.</b> A quick search form, result rows that lead with series, denomination and type, one standard way of writing a grade, tap a Friedberg number or a type to narrow down, optional photos &mdash; and more than 225,000 eBay sold comps now in your searches.</span></li>
           <li><span class="v">v3.0</span><span class="d"><b>Population Census.</b> Introducing the Census &mdash; see how many examples of a note exist at each grade, right alongside your pricing comps, so you can judge true rarity and condition scarcity before you bid.</span></li>
           <li><span class="v">v2.6</span><span class="d"><b>Smarter denominations &amp; catalog numbers.</b> Fixed double-"$" display and now shows the T/catalog number when no Friedberg number is present.</span></li>
           <li><span class="v">v2.5</span><span class="d"><b>Exact-match pricing.</b> More precise comp matching for tighter, more reliable estimates.</span></li>
