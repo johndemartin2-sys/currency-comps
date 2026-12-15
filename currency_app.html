@@ -292,7 +292,8 @@ td a:hover { text-decoration: underline; }
   body.cc-quick .ccc-meta { flex: 0 0 auto; margin-left: auto; padding-left: 6px; font-size: 11px; color: var(--muted); }
   body.cc-quick .ccc-l2 { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; overflow: hidden; margin-top: 1px; }
   body.cc-quick .ccc-fr { flex: 0 0 auto; background: none; border: 0; margin: -4px 0; padding: 4px 2px 4px 0; font: 700 11.5px/1.3 var(--font-body); color: var(--gold); text-decoration: underline; cursor: pointer; }
-  body.cc-quick .ccc-id { flex: 0 0 auto; font-size: 12.5px; font-weight: 700; line-height: 1.3; color: var(--text); }
+  body.cc-quick .ccc-id { flex: 0 0 auto; font-size: 13.5px; font-weight: 700; color: var(--text); }
+  body.cc-quick .ccc-pr { margin-left: auto; padding-left: 6px; }
   /* 16px stops iPhone Safari zooming the page in when a search box is tapped, which pushed the right edge of every row off screen */
   input[type=text], input[type=search], input[type=number], input[type=email], input[type=password], input:not([type]), select, textarea { font-size: 16px !important; }
   body.cc-quick .ccc-type { flex: 0 0 auto; font-size: 10px; line-height: 1.25; font-weight: 600; color: var(--text2); border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; }
@@ -3296,10 +3297,14 @@ async function readParts(file,side){var img=await loadImg(file),b=noteBox(img)||
       var fr=r.display_fr?String(r.display_fr):'',ty=r.series_canonical||r.display_type||r.series_type||'';
       var den=r.denomination_canonical||r.display_denom||r.denomination||'';if(den&&typeof fmtDen==='function')den=fmtDen(den);
       var idTxt=[r.display_year?String(r.display_year).replace(/\s+/g,''):'',den,ty&&ty!=='Other'?tyFull(ty):''].filter(Boolean).join(' ');
+      var idShort=[r.display_year?String(r.display_year).replace(/\s+/g,''):'',den,ty&&ty!=='Other'?tyShort(ty):''].filter(Boolean).join(' ');
       return '<div class="ccc">'+(pics?(u?'<img class="ccc-img" loading="lazy" referrerpolicy="no-referrer" alt="" src="'+h(u)+'" onerror="this.style.visibility=\'hidden\'">':'<span class="ccc-img"></span>'):'')+
-        '<div class="ccc-body"><div class="ccc-top"><span class="ccc-price">'+h(price)+'</span>'+(who?'<span class="ccc-tag">'+h(who)+'</span>':'')+(grade?'<span class="ccc-grade">'+h(grade)+'</span>':'')+(r.is_star_note?'<span class="ccc-price">★</span>':'')+'<span class="ccc-meta">'+h(meta)+'</span></div>'+
+        '<div class="ccc-body"><div class="ccc-top">'+(idTxt?'<span class="ccc-id" data-s="'+h(idShort)+'">'+h(idTxt)+'</span>':'')+(who?'<span class="ccc-tag">'+h(who)+'</span>':'')+(grade?'<span class="ccc-grade">'+h(grade)+'</span>':'')+(r.is_star_note?'<span class="ccc-price">★</span>':'')+'<span class="ccc-price ccc-pr">'+h(price)+'</span></div>'+
         '<div class="ccc-l2">'+(fr?'<button type="button" class="ccc-fr" data-fr="'+h(fr)+'">Fr. '+h(fr)+'</button>':'')+
-        (idTxt?'<span class="ccc-id">'+h(idTxt)+'</span>':'')+'<a class="ccc-title" href="'+h(url)+'" target="_blank" rel="noopener">'+h(r.title||'')+'</a></div></div></div>'}).join('')}
+        '<a class="ccc-title" href="'+h(url)+'" target="_blank" rel="noopener">'+h(r.title||'')+'</a><span class="ccc-meta">'+h(meta)+'</span></div></div></div>'}).join('');
+    /* if any row is too narrow for the full type name, every row on the page uses the short one, so the page reads one way and no grade is cut */
+    var tight=[].some.call(box.querySelectorAll('.ccc-grade'),function(g){return g.scrollWidth>g.clientWidth+1});
+    if(tight)[].forEach.call(box.querySelectorAll('.ccc-id'),function(i){i.textContent=i.getAttribute('data-s')})}
   /* the note types found in the current search, to narrow with one tap */
   /* short type tag; matches the stored type and the catalog's spellings alike */
   /* one standard type name per row, whatever spelling the sale or the catalog carries */
