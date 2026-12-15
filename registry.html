@@ -167,6 +167,8 @@ async function loadMine(){
   S.counts={};S.all.forEach(function(x){S.counts[x.collection_id]=(S.counts[x.collection_id]||0)+1});
   S.fit={};S.fitBy={};
   var ids=[];S.all.forEach(function(i){if(i.catalog_row_id!=null&&ids.indexOf(i.catalog_row_id)<0)ids.push(i.catalog_row_id)});
+  S.cat={};
+  for(var cc of chunks(ids,100)){var cr=await sb.from('catalog_master').select('row_id,fr_number,denomination,series_designation,series_year,type').in('row_id',cc);if(!cr.error)cr.data.forEach(function(c){S.cat[c.row_id]=c})}
   for(var ch of chunks(ids,100)){
     var acc=await pageAll(function(){return sb.from('vault_slot_accepts').select('slot_id,catalog_row_id,star,vault_slots(set_id,block)').in('catalog_row_id',ch).order('slot_id').order('catalog_row_id')});
     acc.forEach(function(a){var sl=a.vault_slots;if(!sl)return;S.all.forEach(function(i){if(i.catalog_row_id!==a.catalog_row_id||!!i.is_star!==a.star)return;if(sl.block&&serialBlock(i)!==sl.block)return;
@@ -358,7 +360,7 @@ function drawCol(){
     h+='<div class="card" style="margin-top:12px"><div class="row"><div class="t">'+own+' of '+tot+' filled</div><div class="m">'+(tot?Math.round(100*own/tot):0)+'%</div></div><div class="bar"><i style="width:'+(tot?100*own/tot:0)+'%"></i></div></div>';
     h+='<div class="chips">'+['all','missing','owned','stars'].map(function(f){return '<span class="chip'+(S.slotFilter===f?' on':'')+'" onclick="S.slotFilter=\''+f+'\';drawCol()">'+{all:'All',missing:'Missing',owned:'Owned',stars:'Stars'}[f]+'</span>'}).join('')+'<span class="chip" onclick="addNote()">+ Add a note</span></div>';
     var rows=S.slots.filter(function(s){var o=ownedBy(s,S.items).length;return S.slotFilter==='all'||(S.slotFilter==='missing'&&!o)||(S.slotFilter==='owned'&&o)||(S.slotFilter==='stars'&&s.star)});
-    h+='<div class="list">'+(rows.map(function(s){var o=ownedBy(s,S.items);return '<div class="slot'+(o.length?' own':'')+'" onclick="slotTap('+s.id+')"><span class="p">'+s.pos+'</span><span class="dot">'+(o.length?'✓':'')+'</span><span class="l">'+esc(s.label)+(o.length?'<div class="m">'+o.map(function(i){var t=S.ph[i.id]&&S.ph[i.id].front;return (t?'<img class="sthumb" src="'+t.url+'">':'')+esc(noteLine(i))}).join(' · ')+'</div>':'')+'</span></div>'}).join('')||'<div class="empty">Nothing here.</div>')+'</div>';
+    h+='<div class="list">'+(rows.map(function(s){var o=ownedBy(s,S.items);return '<div class="slot'+(o.length?' own':'')+'" onclick="slotTap('+s.id+')"><span class="p">'+s.pos+'</span><span class="dot">'+(o.length?'✓':'')+'</span><span class="l">'+esc(s.label)+(o.length?'<div class="m">'+o.map(function(i){var t=S.ph[i.id]&&S.ph[i.id].front;var c=S.cat&&S.cat[i.catalog_row_id],own=c&&s.label.indexOf(catText(c))<0?noteTitle(i)+' — ':'';return (t?'<img class="sthumb" src="'+t.url+'">':'')+esc(own+noteLine(i))}).join(' · ')+'</div>':'')+'</span></div>'}).join('')||'<div class="empty">Nothing here.</div>')+'</div>';
   }else{
     h+='<div class="acts" style="margin:12px 0"><button class="btn" onclick="addNote()">+ Add a note</button></div>';
     if(!S.items.length)h+='<div class="empty">No notes yet.</div>';
@@ -367,7 +369,9 @@ function drawCol(){
   app.innerHTML=h;
 }
 function noteLine(i){return [(i.grader&&i.grade?i.grader+' '+i.grade:(i.grade||''))+(i.grade&&i.grade_estimated?' (est.)':''),i.serial?'#'+i.serial:''].filter(Boolean).join(' ')||'Owned'}
-function noteCard(i){return '<div class="card click" onclick="showNote(\''+i.id+'\')"><div class="t">'+esc(i.catalog_number||'Note')+(i.is_star?' ★':'')+(i.charter_number?' · Ch. '+esc(i.charter_number):'')+'</div><div class="m">'+esc(noteLine(i))+'</div></div>'}
+/* a note's title in the checklist slot format: Fr. number · denomination series type */
+function noteTitle(i){var c=S.cat&&S.cat[i.catalog_row_id];return (c?(/^\d/.test(c.fr_number||'')?'Fr. ':'')+catText(c):(i.catalog_number||'Note'))+(i.is_star?' ★':'')+(i.charter_number?' · Ch. '+i.charter_number:'')}
+function noteCard(i){return '<div class="card click" onclick="showNote(\''+i.id+'\')"><div class="t">'+esc(noteTitle(i))+'</div><div class="m">'+esc(noteLine(i))+'</div></div>'}
 function slotTap(id){
   var s=S.slots.find(function(x){return x.id===id}),o=ownedBy(s,S.items);
   if(o.length===1)return showNote(o[0].id);
@@ -543,7 +547,7 @@ function showNote(id){
   var rows=[['Catalog number',i.catalog_number],['Charter',i.charter_number],['Star',i.is_star?'Yes':'No'],['Serial',i.serial],['Grading company',i.grader],['Grade',i.grade?i.grade+(i.grade_estimated?' (estimated from photo)':''):i.grade],['Cert number',i.cert_number],
     ['Price paid',i.price_paid!=null?'$'+Number(i.price_paid).toLocaleString(undefined,{minimumFractionDigits:2}):''],['Date bought',i.date_bought],['Private notes',i.private_notes]].filter(function(r){return r[1]});
   var pp=S.ph[i.id]||{},imgs=['front','back'].filter(function(sd){return pp[sd]&&pp[sd].url}).map(function(sd){return '<a href="'+pp[sd].url+'" target="_blank"><img src="'+pp[sd].url+'" alt="'+sd+'"></a>'}).join('');
-  modal((imgs?'<div class="nphotos">'+imgs+'</div>':'')+'<h2>'+esc(i.catalog_number||'Note')+(i.is_star?' ★':'')+'</h2><div class="kv">'+rows.map(function(r){return '<b>'+r[0]+'</b><span>'+esc(r[1])+'</span>'}).join('')+'</div>'+
+  modal((imgs?'<div class="nphotos">'+imgs+'</div>':'')+'<h2>'+esc(noteTitle(i))+'</h2><div class="kv">'+rows.map(function(r){return '<b>'+r[0]+'</b><span>'+esc(r[1])+'</span>'}).join('')+'</div>'+
    '<div class="err" id="derr"></div><div class="acts"><button class="btn" onclick="closeModal();addNote(null,\''+i.id+'\')">Edit</button><button class="btn sec" onclick="closeModal()">Close</button><button class="btn red" id="deln" onclick="delNote(\''+i.id+'\')">Delete</button></div>');
 }
 async function delNote(id){var b=$('deln');if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again to delete';return}
