@@ -237,7 +237,7 @@ td a:hover { text-decoration: underline; }
   .est-card { flex-direction: column; gap: 10px; }
 }
 /* ── QUICK SEARCH LAYOUT (phones). Additive: scoped to body.cc-quick at phone width; classic layout is untouched without that class. ── */
-#ccQuickBar, #ccqTry { display: none; }
+#ccQuickBar, #ccqTry, #ccCards, #ccCardsBar { display: none; }
 .ccq-link { background: none; border: 0; padding: 6px 2px; font: 600 13px var(--font-body); color: var(--gold); cursor: pointer; }
 .ccq-dim { color: var(--muted); font-weight: 500; }
 @media (max-width: 768px) {
@@ -273,6 +273,34 @@ td a:hover { text-decoration: underline; }
   body.cc-quick .btn-row .btn-ghost { background: transparent; color: var(--muted); border: 1px solid var(--border); }
   body.cc-quick .btn-row .btn-clear, body.cc-quick .btn-row #ccCam { display: none !important; }
   body.cc-quick:not(.cc-searched) .est-card { display: none !important; }
+  /* results as cards */
+  body.cc-quick .tbl-wrap table { display: none; }
+  body.cc-quick .tbl-wrap { padding: 0; }
+  body.cc-quick #ccCardsBar { display: flex; align-items: center; gap: 8px; padding: 10px 16px 4px; font-size: 12px; color: var(--muted); }
+  body.cc-quick #ccCardsBar select { background: var(--surface2); color: var(--text2); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 13px; }
+  body.cc-quick #ccCards { display: block; padding: 4px 12px 8px; }
+  body.cc-quick .ccc { display: flex; gap: 10px; align-items: flex-start; padding: 10px; margin: 0 0 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); text-decoration: none; color: inherit; }
+  body.cc-quick .ccc-img { flex: 0 0 84px; width: 84px; height: 60px; border-radius: 6px; object-fit: cover; background: var(--surface2); }
+  body.cc-quick .ccc-body { flex: 1 1 auto; min-width: 0; }
+  body.cc-quick .ccc-top { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  body.cc-quick .ccc-price { font-size: 17px; font-weight: 700; color: var(--gold); }
+  body.cc-quick .ccc-grade { font-size: 13.5px; font-weight: 600; color: var(--text); }
+  body.cc-quick .ccc-tag { font-size: 9.5px; padding: 0 4px; border: 1px solid var(--muted); border-radius: 3px; color: var(--muted); }
+  body.cc-quick .ccc-meta { font-size: 12px; color: var(--muted); margin-top: 1px; }
+  body.cc-quick .ccc-title { font-size: 12.5px; line-height: 1.35; color: var(--accent); margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  body.cc-quick .ccc-empty { padding: 28px 12px; text-align: center; color: var(--muted); font-size: 13px; }
+  body.cc-quick #rawEbayNote { font-size: 11px !important; padding: 6px 16px 0 !important; color: var(--muted) !important; }
+  body.cc-quick .est-card { flex-direction: row !important; flex-wrap: wrap; align-items: center; gap: 4px 18px !important; margin: 10px 12px; padding: 10px 14px; }
+  body.cc-quick .est-card .est-price { font-size: 24px; margin-top: 0; }
+  body.cc-quick .est-card .est-meta { font-size: 12px; line-height: 1.45; flex: 1 1 150px; }
+  body.cc-quick .est-card #estRawNote { max-width: none !important; margin-top: 2px !important; }
+  body.cc-quick .est-card #ccCensusPanel { flex: 1 1 100% !important; margin-top: 4px; }
+  /* price first, census folded to one line */
+  body.cc-quick .est-card #ccCensusPanel { order: 5 !important; width: auto !important; border-right: 0 !important; padding-right: 0 !important; border-top: 1px solid var(--border); padding-top: 8px; }
+  body.cc-quick:not(.cc-census) #ccCensusPanel > *:not(:first-child) { display: none !important; }
+  body.cc-quick #ccCensusPanel > *:first-child { cursor: pointer; }
+  body.cc-quick #ccCensusPanel > *:first-child::after { content: ' ▾'; color: var(--gold); }
+  body.cc-quick.cc-census #ccCensusPanel > *:first-child::after { content: ' ▴'; }
 }
 </style>
 </head>
@@ -532,11 +560,13 @@ td a:hover { text-decoration: underline; }
 <!-- ═══ TABLE ═══ -->
 <div id="liveResults" style="display:none;margin-top:8px"></div>
 <div id="rawEbayNote" style="display:none;font-size:12px;color:var(--text2);margin:6px 2px;line-height:1.4">Rows marked <b>raw</b> are eBay sales with no grading company. The grade shown is the seller's own description, so it is subjective, and these sales are not counted in the price figures above.</div>
+<div id="ccCardsBar"><label for="cccSort">Sort</label><select id="cccSort"><option value="sold_on:0">Newest sale first</option><option value="sold_on:1">Oldest sale first</option><option value="price_realized:0">Price: high to low</option><option value="price_realized:1">Price: low to high</option></select></div>
+<div id="ccCards"></div>
 <div class="tbl-wrap">
 <table>
 <thead><tr id="theadRow">
   <th data-col="_row">#</th>
-  <th data-col="title" class="sorted">Title</th>
+  <th data-col="title">Title</th>
   <th data-col="friedberg_number">Fr.</th><th data-col="charter_number">Charter #</th>
   <th data-col="sold_year">Year</th>
   <th data-col="denomination">Denom</th>
@@ -544,7 +574,7 @@ td a:hover { text-decoration: underline; }
   <th data-col="grade_raw">Grade</th>
   <th data-col="is_star_note">★</th>
   <th data-col="price_realized">Sold</th>
-  <th data-col="sold_on">Date</th>
+  <th data-col="sold_on" class="sorted">Date</th>
   <th data-col="source">Src</th>
 </tr></thead>
 <tbody id="tbody">
@@ -597,8 +627,8 @@ function setMode(mode){
   var thr = document.getElementById("theadRow");
   if (thr){
     thr.innerHTML = (mode==="coins")
-      ? '<th data-col="_row">#</th><th data-col="title" class="sorted">Title</th><th data-col="denomination">Denom</th><th data-col="series_year">Year</th><th data-col="grade_numeric">Grade</th><th data-col="has_cac">CAC/+</th><th data-col="category">Category</th><th data-col="price_realized">Sold</th><th data-col="sold_on">Date</th><th data-col="source">Src</th>'
-      : '<th data-col="_row">#</th><th data-col="title" class="sorted">Title</th><th data-col="friedberg_number">Fr.</th><th data-col="charter_number">Charter #</th><th data-col="sold_year">Year</th><th data-col="denomination">Denom</th><th data-col="series_canonical">Type</th><th data-col="grade_raw">Grade</th><th data-col="is_star_note">★</th><th data-col="price_realized">Sold</th><th data-col="sold_on">Date</th><th data-col="source">Src</th>';
+      ? '<th data-col="_row">#</th><th data-col="title">Title</th><th data-col="denomination">Denom</th><th data-col="series_year">Year</th><th data-col="grade_numeric">Grade</th><th data-col="has_cac">CAC/+</th><th data-col="category">Category</th><th data-col="price_realized">Sold</th><th data-col="sold_on" class="sorted">Date</th><th data-col="source">Src</th>'
+      : '<th data-col="_row">#</th><th data-col="title">Title</th><th data-col="friedberg_number">Fr.</th><th data-col="charter_number">Charter #</th><th data-col="sold_year">Year</th><th data-col="denomination">Denom</th><th data-col="series_canonical">Type</th><th data-col="grade_raw">Grade</th><th data-col="is_star_note">★</th><th data-col="price_realized">Sold</th><th data-col="sold_on" class="sorted">Date</th><th data-col="source">Src</th>';
   }
   // reset results + chips for the new dataset
   activeSeries = ""; seriesTypes = [];
@@ -3214,6 +3244,25 @@ async function readParts(file,side){var img=await loadImg(file),b=noteBox(img)||
     var txt=(open?'Fewer filters ▴':'More filters ▾')+(n&&!open?' ('+n+' set)':'');if(b.textContent!==txt)b.textContent=txt}
   function syncCam(){var src=el('ccCam'),dst=el('ccqCam');if(!src||!dst)return;var show=src.style.display!=='none'&&!!src.onclick;dst.style.display=show?'':'none';dst.disabled=src.disabled;
     var t=/Reading/.test(src.textContent)?'Reading…':'📷 Photo';if(dst.textContent!==t)dst.textContent=t}
+  /* results as cards: built from the same rows the table uses, every time the table is drawn */
+  function h(x){return String(x==null?'':x).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+  var SRC={heritage_auctions:'Heritage',stacks_bowers:"Stack's Bowers",lyn_knight:'Lyn Knight',greatcollections:'GreatCollections',ebay:'eBay'};
+  function thumb(r){var u=String(r.thumbnail_url||'').trim();if(!/^https?:\/\//i.test(u))return '';u=u.replace(/^http:\/\//i,'https://');if(/ebayimg\.com/i.test(u))u=u.replace(/\/s-l\d+\./,'/s-l225.');return u}
+  function when(d){if(!d)return '';var m=String(d).match(/^(\d{4})-(\d{2})-(\d{2})/);if(!m)return String(d);return ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+m[2]-1]+' '+(+m[3])+', '+m[1]}
+  function cards(){var box=el('ccCards');if(!box)return;var list=(typeof rows!=='undefined'&&rows)||[];
+    if(coins()){box.innerHTML='';return}
+    var tb=el('tbody'),st=tb&&tb.querySelector('tr.loading-row, tr.empty-row');if(st||!list.length){box.innerHTML='<div class="ccc-empty">'+h(tb?tb.textContent.trim():'')+'</div>';return}
+    var RAW=typeof DQ_RAW_EBAY!=='undefined'?DQ_RAW_EBAY:'ebay_raw';
+    box.innerHTML=list.map(function(r){var raw=r.data_quality===RAW,gc=r.grading_company,gn=r.grade_numeric;
+      var fix=(!raw&&gc&&gc!=='raw'&&gc!=='unknown'&&gn!=null&&!/\d/.test(r.grade_raw||''))?(gc+' '+gn+(r.ppq_epq==='PPQ'||r.ppq_epq==='EPQ'?' '+r.ppq_epq:'')):null;
+      var grade=fix||r.grade_raw||'',price=r.price_realized?'$'+Number(r.price_realized).toLocaleString():'No price',u=thumb(r),url=/^https?:\/\//i.test(r.lot_url||'')?r.lot_url:'#';
+      var meta=[when(r.sold_on),SRC[r.source]||'',r.display_fr?'Fr. '+r.display_fr:'',r.charter_number?'Ch. '+r.charter_number:''].filter(Boolean).join(' · ');
+      return '<a class="ccc" href="'+h(url)+'" target="_blank" rel="noopener">'+(u?'<img class="ccc-img" loading="lazy" referrerpolicy="no-referrer" alt="" src="'+h(u)+'" onerror="this.remove()">':'')+
+        '<div class="ccc-body"><div class="ccc-top"><span class="ccc-price">'+h(price)+'</span>'+(grade?'<span class="ccc-grade">'+h(grade)+'</span>':'')+(r.is_star_note?'<span class="ccc-price">★</span>':'')+(raw?'<span class="ccc-tag">raw</span>':'')+'</div>'+
+        '<div class="ccc-meta">'+h(meta)+'</div><div class="ccc-title">'+h(r.title||'')+'</div></div></a>'}).join('')}
+  function sortPick(){var v=String(el('cccSort').value).split(':');try{sortCol=v[0];sortAsc=v[1]==='1'}catch(e){return}
+    [].slice.call(document.querySelectorAll('th')).forEach(function(t){t.classList.remove('sorted','asc');if(t.getAttribute('data-col')===v[0]){t.classList.add('sorted');if(v[1]==='1')t.classList.add('asc')}});
+    if(typeof doSearch==='function')doSearch()}
   function init(){mark('fTitle','ccq-ti');mark('fFr','ccq-fr');mark('fYear','ccq-yr');mark('fDenom','ccq-dn');
     el('ccqGo').onclick=function(){var live=(el('tabLive')||{}).className||'';if(/btn-go/.test(live)&&typeof runLiveSearch==='function')runLiveSearch();else if(typeof doSearch==='function')doSearch()};
     el('ccqCam').onclick=function(){var c=el('ccCam');if(c)c.click()};
@@ -3221,6 +3270,10 @@ async function readParts(file,side){var img=await loadImg(file),b=noteBox(img)||
     el('ccqClear').onclick=function(){if(typeof clearFilters==='function')clearFilters();document.body.classList.remove('cc-searched');count()};
     el('ccqClassic').onclick=function(){setPref('classic');apply()};
     el('ccqTryBtn').onclick=function(){setPref('quick');apply()};
+    var _rt=window.renderTable;if(typeof _rt==='function')window.renderTable=function(){var r=_rt.apply(this,arguments);try{cards()}catch(e){}return r};
+    var tb0=el('tbody');if(tb0&&window.MutationObserver)new MutationObserver(function(){try{cards()}catch(e){}}).observe(tb0,{childList:true});
+    el('cccSort').onchange=sortPick;
+    var cp=el('ccCensusPanel');if(cp)cp.addEventListener('click',function(e){var f=cp.firstElementChild;if(f&&(e.target===f||f.contains(e.target)))document.body.classList.toggle('cc-census')});
     var _ds=window.doSearch;if(typeof _ds==='function')window.doSearch=function(){document.body.classList.add('cc-searched');return _ds.apply(this,arguments)};
     var _sm=window.setMode;if(typeof _sm==='function')window.setMode=function(){var r=_sm.apply(this,arguments);apply();return r};
     document.addEventListener('input',count,true);document.addEventListener('change',count,true);
