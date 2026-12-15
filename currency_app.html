@@ -891,7 +891,7 @@ async function applyCoinFilters(q) {
 function frCanon(s) {
   if (s === null || s === undefined) return null;
   var t = String(s).trim();
-  t = t.replace(/^(?:fr|f)\.?\s*/i, "");
+  t = t.replace(/^(?:friedberg|fr|f)(?![a-z])[\s.#:\-]*/i, "").replace(/^[#\-\s]+/, "");
   t = t.replace(/\s+/g, "");
   t = t.replace(/(\d)-(\d)/g, "$1~$2");
   t = t.replace(/-/g, "");
@@ -903,7 +903,7 @@ function frCanon(s) {
 }
 function frBaseCanon(s) {
   if (s === null || s === undefined) return null;
-  var t = String(s).trim().replace(/^(?:fr|f)\.?\s*/i, "").replace(/\s+/g, "");
+  var t = String(s).trim().replace(/^(?:friedberg|fr|f)(?![a-z])[\s.#:\-]*/i, "").replace(/^[#\-\s]+/, "").replace(/\s+/g, "");
   var m = t.match(/^(\d+)/);
   return m ? m[1] : null;
 }
