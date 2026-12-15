@@ -245,6 +245,8 @@ td a:hover { text-decoration: underline; }
   body.cc-quick .filters-wrap { padding: 12px 16px 0; }
   body.cc-quick:not(.cc-more) .filters > .fg:not(.ccq), body.cc-quick:not(.cc-more) .filters > *:not(.fg):not(#coinFilters), body.cc-quick:not(.cc-more) .fr-mode-stack, body.cc-quick:not(.cc-more) .nbn-row { display: none !important; }
   body.cc-quick .filters > .fg.ccq { order: -1; }
+  body.cc-quick .filters > .fg.ccq-ti { flex: 1 1 100%; }
+  body.cc-quick .filters > .fg.ccq-ti input { width: 100%; }
   body.cc-quick .filters > .fg.ccq-fr { flex: 1 1 0; min-width: 0; }
   body.cc-quick .filters > .fg.ccq-fr #fFr { width: 100% !important; }
   body.cc-quick:not(.cc-more) .filters > .fg.ccq-fr .fr-row { display: block; }
@@ -3207,12 +3209,12 @@ async function readParts(file,side){var img=await loadImg(file),b=noteBox(img)||
   /* how many filters are set but folded away, so nobody searches with a filter they cannot see */
   function count(){var b=el('ccqMore');if(!b)return;var n=0,open=document.body.classList.contains('cc-more');
     [].slice.call(document.querySelectorAll('.filters input, .filters select, .nbn-row input, .nbn-row select')).forEach(function(x){
-      if(x.id==='fFr'||x.id==='fYear'||x.id==='fDenom')return;var p=x;while(p&&p.id!=='coinFilters')p=p.parentNode;if(p)return;
+      if(x.id==='fTitle'||x.id==='fFr'||x.id==='fYear'||x.id==='fDenom')return;var p=x;while(p&&p.id!=='coinFilters')p=p.parentNode;if(p)return;
       if(x.type==='checkbox'){if(x.id==='frModeAll'?!x.checked:x.checked)n++}else if(x.tagName==='SELECT'){if(x.selectedIndex>0)n++}else if(String(x.value||'').trim())n++});
     var txt=(open?'Fewer filters ▴':'More filters ▾')+(n&&!open?' ('+n+' set)':'');if(b.textContent!==txt)b.textContent=txt}
   function syncCam(){var src=el('ccCam'),dst=el('ccqCam');if(!src||!dst)return;var show=src.style.display!=='none'&&!!src.onclick;dst.style.display=show?'':'none';dst.disabled=src.disabled;
     var t=/Reading/.test(src.textContent)?'Reading…':'📷 Photo';if(dst.textContent!==t)dst.textContent=t}
-  function init(){mark('fFr','ccq-fr');mark('fYear','ccq-yr');mark('fDenom','ccq-dn');
+  function init(){mark('fTitle','ccq-ti');mark('fFr','ccq-fr');mark('fYear','ccq-yr');mark('fDenom','ccq-dn');
     el('ccqGo').onclick=function(){var live=(el('tabLive')||{}).className||'';if(/btn-go/.test(live)&&typeof runLiveSearch==='function')runLiveSearch();else if(typeof doSearch==='function')doSearch()};
     el('ccqCam').onclick=function(){var c=el('ccCam');if(c)c.click()};
     el('ccqMore').onclick=function(){document.body.classList.toggle('cc-more');count()};
