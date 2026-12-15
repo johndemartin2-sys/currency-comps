@@ -236,6 +236,42 @@ td a:hover { text-decoration: underline; }
   .fg input, .fg select { font-size: 14px; }
   .est-card { flex-direction: column; gap: 10px; }
 }
+/* ── QUICK SEARCH LAYOUT (phones). Additive: scoped to body.cc-quick at phone width; classic layout is untouched without that class. ── */
+#ccQuickBar, #ccqTry { display: none; }
+.ccq-link { background: none; border: 0; padding: 6px 2px; font: 600 13px var(--font-body); color: var(--gold); cursor: pointer; }
+.ccq-dim { color: var(--muted); font-weight: 500; }
+@media (max-width: 768px) {
+  body:not(.cc-quick) #ccqTry.on { display: block; padding: 2px 0 0; }
+  body.cc-quick .filters-wrap { padding: 12px 16px 0; }
+  body.cc-quick:not(.cc-more) .filters > .fg:not(.ccq), body.cc-quick:not(.cc-more) .filters > *:not(.fg):not(#coinFilters), body.cc-quick:not(.cc-more) .fr-mode-stack, body.cc-quick:not(.cc-more) .nbn-row { display: none !important; }
+  body.cc-quick .filters > .fg.ccq { order: -1; }
+  body.cc-quick .filters > .fg.ccq-fr { flex: 1 1 0; min-width: 0; }
+  body.cc-quick .filters > .fg.ccq-fr #fFr { width: 100% !important; }
+  body.cc-quick:not(.cc-more) .filters > .fg.ccq-fr .fr-row { display: block; }
+  body.cc-quick .filters > .fg.ccq-yr { flex: 0 0 84px; }
+  body.cc-quick .filters > .fg.ccq-yr input { width: 100%; }
+  body.cc-quick .filters > .fg.ccq-dn { flex: 0 0 92px; }
+  body.cc-quick .filters > .fg.ccq-dn select { width: 100%; }
+  body.cc-quick.cc-more .filters > .fg.ccq-fr { flex: 1 1 100%; }
+  body.cc-quick #ccQuickBar { display: block; padding: 10px 0 0; }
+  body.cc-quick .ccq-main { display: flex; gap: 8px; }
+  body.cc-quick .ccq-btn { flex: 0 0 auto; padding: 11px 14px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface2); color: var(--text2); font: 600 14px var(--font-body); cursor: pointer; }
+  body.cc-quick .ccq-btn.ccq-go { flex: 1 1 auto; background: var(--gold); color: #0b0b0f; border-color: var(--gold); font-size: 15px; }
+  body.cc-quick .ccq-btn:disabled { opacity: .6; }
+  body.cc-quick .ccq-sub { display: flex; gap: 14px; align-items: center; padding: 2px 0 0; }
+  body.cc-quick .ccq-sub #ccqClassic { margin-left: auto; }
+  body.cc-quick .chips-flow { flex-wrap: nowrap; padding: 6px 0 10px; }
+  body.cc-quick .chips-row { flex-wrap: nowrap; overflow-x: auto; flex: 1 1 auto; min-width: 0; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  body.cc-quick .chips-row::-webkit-scrollbar { display: none; }
+  body.cc-quick .chips-row .chip { flex: 0 0 auto; white-space: nowrap; }
+  body.cc-quick .chips-more { flex: 0 0 auto; }
+  body.cc-quick .chips-more select { max-width: 120px; }
+  body.cc-quick .btn-row { padding: 8px 16px; gap: 6px; }
+  body.cc-quick .btn-row .btn { padding: 7px 14px; font-size: 13px; }
+  body.cc-quick .btn-row .btn-ghost { background: transparent; color: var(--muted); border: 1px solid var(--border); }
+  body.cc-quick .btn-row .btn-clear, body.cc-quick .btn-row #ccCam { display: none !important; }
+  body.cc-quick:not(.cc-searched) .est-card { display: none !important; }
+}
 </style>
 </head>
 <body>
@@ -456,6 +492,11 @@ td a:hover { text-decoration: underline; }
       <label class="star-toggle"><input type="checkbox" id="fPlus"> + (plus)</label>
     </span>
   </div>
+  <div id="ccQuickBar">
+    <div class="ccq-main"><button type="button" id="ccqCam" class="ccq-btn" style="display:none">📷 Photo</button><button type="button" id="ccqGo" class="ccq-btn ccq-go">Search</button></div>
+    <div class="ccq-sub"><button type="button" id="ccqMore" class="ccq-link">More filters ▾</button><button type="button" id="ccqClear" class="ccq-link">Clear</button><button type="button" id="ccqClassic" class="ccq-link ccq-dim">Classic layout</button></div>
+  </div>
+  <div id="ccqTry"><button type="button" id="ccqTryBtn" class="ccq-link ccq-dim">Try the new quick layout</button></div>
   <div class="chips-flow"><div class="chips-row" id="catChips"></div><div class="chips-more"><select id="catMore" onchange="handleCatMore(this.value)"><option value="">More categories…</option></select></div></div>
 </div>
 
@@ -3148,6 +3189,41 @@ async function readParts(file,side){var img=await loadImg(file),b=noteBox(img)||
     if(++tries<40)setTimeout(check,1500)}
   var _sm=window.setMode;if(typeof _sm==='function')window.setMode=function(m){var r=_sm.apply(this,arguments);var b=el('ccCam'),x=el('ccCamBox');if(b&&shown)b.style.display=m==='coins'?'none':'';if(x&&m==='coins')x.style.display='none';return r};
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',check);else check();
+})();
+</script>
+
+<script>
+/* Quick search layout for phones. One switch: CC_QUICK_DEFAULT. Set it to false and every phone goes back to the classic layout.
+   A person's own choice (Classic layout / Try the new quick layout) is remembered on their device and wins over the default. */
+(function(){
+  var CC_QUICK_DEFAULT = true;
+  function el(id){return document.getElementById(id)}
+  function pref(){try{return localStorage.getItem('cc-layout')}catch(e){return null}}
+  function setPref(v){try{localStorage.setItem('cc-layout',v)}catch(e){}}
+  function wantQuick(){var p=pref();return p==='quick'||(p!=='classic'&&CC_QUICK_DEFAULT)}
+  function coins(){return typeof MODE!=='undefined'&&MODE==='coins'}
+  function apply(){var on=wantQuick()&&!coins();document.body.classList.toggle('cc-quick',on);if(!on)document.body.classList.remove('cc-more');var t=el('ccqTry');if(t)t.classList.toggle('on',!coins());count()}
+  function mark(id,cls){var e=el(id);while(e&&!(e.classList&&e.classList.contains('fg')))e=e.parentNode;if(e&&e.classList){e.classList.add('ccq');e.classList.add(cls)}}
+  /* how many filters are set but folded away, so nobody searches with a filter they cannot see */
+  function count(){var b=el('ccqMore');if(!b)return;var n=0,open=document.body.classList.contains('cc-more');
+    [].slice.call(document.querySelectorAll('.filters input, .filters select, .nbn-row input, .nbn-row select')).forEach(function(x){
+      if(x.id==='fFr'||x.id==='fYear'||x.id==='fDenom')return;var p=x;while(p&&p.id!=='coinFilters')p=p.parentNode;if(p)return;
+      if(x.type==='checkbox'){if(x.id==='frModeAll'?!x.checked:x.checked)n++}else if(x.tagName==='SELECT'){if(x.selectedIndex>0)n++}else if(String(x.value||'').trim())n++});
+    var txt=(open?'Fewer filters ▴':'More filters ▾')+(n&&!open?' ('+n+' set)':'');if(b.textContent!==txt)b.textContent=txt}
+  function syncCam(){var src=el('ccCam'),dst=el('ccqCam');if(!src||!dst)return;var show=src.style.display!=='none'&&!!src.onclick;dst.style.display=show?'':'none';dst.disabled=src.disabled;
+    var t=/Reading/.test(src.textContent)?'Reading…':'📷 Photo';if(dst.textContent!==t)dst.textContent=t}
+  function init(){mark('fFr','ccq-fr');mark('fYear','ccq-yr');mark('fDenom','ccq-dn');
+    el('ccqGo').onclick=function(){var live=(el('tabLive')||{}).className||'';if(/btn-go/.test(live)&&typeof runLiveSearch==='function')runLiveSearch();else if(typeof doSearch==='function')doSearch()};
+    el('ccqCam').onclick=function(){var c=el('ccCam');if(c)c.click()};
+    el('ccqMore').onclick=function(){document.body.classList.toggle('cc-more');count()};
+    el('ccqClear').onclick=function(){if(typeof clearFilters==='function')clearFilters();document.body.classList.remove('cc-searched');count()};
+    el('ccqClassic').onclick=function(){setPref('classic');apply()};
+    el('ccqTryBtn').onclick=function(){setPref('quick');apply()};
+    var _ds=window.doSearch;if(typeof _ds==='function')window.doSearch=function(){document.body.classList.add('cc-searched');return _ds.apply(this,arguments)};
+    var _sm=window.setMode;if(typeof _sm==='function')window.setMode=function(){var r=_sm.apply(this,arguments);apply();return r};
+    document.addEventListener('input',count,true);document.addEventListener('change',count,true);
+    apply();setInterval(function(){count();syncCam()},700)}
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
 </script>
 
