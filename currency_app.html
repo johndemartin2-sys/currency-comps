@@ -888,10 +888,14 @@ async function runQuery() {
 // in the title, in ANY order (partial words are fine). Runs against the GIN
 // trigram index on title, so results are complete (no 200-row cap) and the
 // "Matching" count stays exact.
+const CC_STEM = { hawaiian: "hawaii", hawaiians: "hawaii", african: "africa", rican: "rico" };
 function titleTokens(s) {
   const seen = {}, out = [];
   String(s || "").toLowerCase().replace(/[%()"'\\]/g, " ").split(/\s+/).forEach(function (w) {
-    const t = w.replace(/^[.,;:!?-]+|[.,;:!?-]+$/g, "");
+    let t = w.replace(/^[.,;:!?-]+|[.,;:!?-]+$/g, "");
+    // Forgive common word forms: titles say "Hawaii", "North Africa", "Puerto Rico"; a plural is matched by its singular.
+    if (CC_STEM[t]) t = CC_STEM[t];
+    else if (t.length >= 6 && /[a-z][^s]s$/.test(t)) t = t.slice(0, -1);
     if (t.length >= 2 && /[a-z0-9]/.test(t) && !seen[t]) { seen[t] = 1; out.push(t); }
   });
   return out.slice(0, 8);
@@ -922,10 +926,16 @@ const CC_NUMWORDS = [["one thousand", "$1000"], ["thousand", "$1000"], ["five hu
 async function ccParseTitle(s) {
   let t = " " + String(s || "").toLowerCase().replace(/[.,;:!?()"]/g, " ").replace(/\s+/g, " ").trim() + " ";
   const frBases = [], nicks = [];
-  let denom = null;
+  let denom = null, grade = null;
+  // Two-word spellings of the back-design nicknames: "brown back", "date backs", "funny back" ...
+  t = t.replace(/ (brown|date|value|funny|fancy) ?backs? /g, " $1back ");
+  // "66 grade" or "grade 66" typed with the words is read as that grade.
+  const _gm = t.match(/ (?:grade (\d{1,2})|(\d{1,2}) grade) /);
+  if (_gm) { const _g = parseInt(_gm[1] || _gm[2], 10); if (_g >= 1 && _g <= 70) { grade = _g; t = t.replace(_gm[0], " "); } }
   const list = await ccLoadNicknames();
   list.forEach(function (n) {
     const p = " " + String(n.phrase).toLowerCase() + " ";
+    { const _ps = " " + String(n.phrase).toLowerCase() + "s "; if (t.indexOf(_ps) >= 0) t = t.split(_ps).join(p); }   // plural of a nickname
     if (t.indexOf(p) >= 0) {
       t = t.split(p).join(" ");
       nicks.push(n.phrase);
@@ -939,7 +949,7 @@ async function ccParseTitle(s) {
   const m = t.match(/ \$?(\d{1,5}) dollars? /);
   if (!denom && m) { denom = "$" + m[1]; t = t.replace(m[0], " "); }
   const rest = t.split(" ").filter(function (w) { return w && !CC_FILLER[w]; }).join(" ");
-  return { frBases: frBases, denom: denom, rest: rest, nicks: nicks };
+  return { frBases: frBases, denom: denom, rest: rest, nicks: nicks, grade: grade };
 }
 // Typo help for nickname words, scored the same way the database scores
 // similar spellings (shared three-letter chunks).
@@ -1033,6 +1043,7 @@ async function applyFilters(q) {
     if (_p.denom && !document.getElementById("fDenom").value)
       q = q.eq("denomination_canonical", _p.denom).eq("is_mixed_denomination", false);
     if (_p.rest) q = applyTitleTokens(q, _p.rest);
+    if (_p.grade && !v("fGradeMin") && !v("fGradeMax")) q = q.eq("grade_numeric_search", _p.grade);
   }
 
   const fr = v("fFr");
