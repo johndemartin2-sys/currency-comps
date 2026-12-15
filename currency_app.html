@@ -1281,7 +1281,7 @@ function renderCoinTable() {
   }
   document.getElementById("tbody").innerHTML = rows.map((r, i) => {
     const n = page * PER + i + 1;
-    const price = r.price_realized ? "$" + Number(r.price_realized).toLocaleString() : "—";
+    const price = r.price_realized ? "$" + ccWhole(r.price_realized) : "—";
     const dt = r.sold_on || "—";
     const den = r.denomination || "—";
     const grade = (r.grading_company ? r.grading_company + " " : "") + (r.grade_raw || (r.grade_numeric!=null? r.grade_numeric : "")) || "—";
@@ -1320,7 +1320,7 @@ function renderTable() {
   }
   document.getElementById("tbody").innerHTML = rows.map((r, i) => {
     const n = page * PER + i + 1;
-    const price = r.price_realized ? "$" + Number(r.price_realized).toLocaleString() : "—";
+    const price = r.price_realized ? "$" + ccWhole(r.price_realized) : "—";
     const dt = r.sold_on || "—";
     const star = r.is_star_note ? "★" : "";
     const fr = r.display_fr || "—";
@@ -1437,7 +1437,7 @@ async function computeEstimate() {
 
     elP.textContent = "$" + Math.round(wSum / wTot).toLocaleString();
     elM.textContent = "$" + Math.round(prices.reduce((a,b) => a+b, 0) / prices.length).toLocaleString();
-    elR.textContent = "$" + Math.min(...prices).toLocaleString() + " / $" + Math.max(...prices).toLocaleString();
+    elR.textContent = "$" + ccWhole(Math.min(...prices)) + " / $" + ccWhole(Math.max(...prices));
     elN.textContent = fmt(prices.length) + " sales";
   } catch (e) { console.warn("Estimate:", e); }
 
@@ -1639,6 +1639,8 @@ document.querySelectorAll(".filters input, .nbn-row input").forEach(el => {
 
 // ── HELPERS ──
 function fmt(n) { return (n || 0).toLocaleString(); }
+/* prices show as whole dollars everywhere; a sale under 50 cents shows $1, never $0 */
+function ccWhole(n) { n = Number(n) || 0; return Math.max(n > 0 ? 1 : 0, Math.round(n)).toLocaleString(); }
 // ── SEARCH LOGGING ──
 function getCcSessionId() {
   let id = sessionStorage.getItem("cc_sid");
@@ -3279,7 +3281,7 @@ async function readParts(file,side){var img=await loadImg(file),b=noteBox(img)||
     var pics=photosOn();
     box.innerHTML=list.map(function(r){var raw=r.data_quality===RAW,gc=r.grading_company,gn=r.grade_numeric;
       var fix=(!raw&&gc&&gc!=='raw'&&gc!=='unknown'&&gn!=null&&!/\d/.test(r.grade_raw||''))?(gc+' '+gn+(r.ppq_epq==='PPQ'||r.ppq_epq==='EPQ'?' '+r.ppq_epq:'')):null;
-      var price=r.price_realized?'$'+Number(r.price_realized).toLocaleString():'No price',u=pics?thumb(r):'',url=/^https?:\/\//i.test(r.lot_url||'')?r.lot_url:'#';
+      var price=r.price_realized?'$'+ccWhole(r.price_realized):'No price',u=pics?thumb(r):'',url=/^https?:\/\//i.test(r.lot_url||'')?r.lot_url:'#';
       /* grader first, as one boxed tag (PMG, PCGS, Legacy, CGA or Raw), then the grade without the company name */
       var gtxt=String(fix||r.grade_raw||'').trim(),CO=/^(pmg|pcgs|legacy|cga|cgc|anacs|ngc)(?:[\s-]*(?:banknote|currency))?[\s:,\-#)]*/i,m=gtxt.match(CO);
       var known={PMG:1,PCGS:1,CGA:1,Legacy:1,CGC:1,ANACS:1,NGC:1},who=known[gc]?gc:(m?(m[1].toLowerCase()==='legacy'?'Legacy':m[1].toUpperCase()):'');
