@@ -464,7 +464,9 @@ td a:hover { text-decoration: underline; }
   <button id="tabSold" class="btn btn-go" onclick="setView('sold')">Sold Comps</button>
   <button id="tabLive" class="btn btn-ghost" onclick="setView('live')">Live Listings</button>
   <button class="btn btn-clear" onclick="clearFilters()">Clear</button>
+  <button id="ccCam" class="btn btn-ghost" style="display:none">📷 Photo search</button>
 </div>
+<div id="ccCamBox" style="display:none;margin:8px 0 4px;padding:10px 12px;border:1px solid #2a2a33;border-radius:8px;background:#14141a;font-size:13.5px;line-height:1.45"></div>
 
 <!-- ═══ ESTIMATE CARD ═══ -->
 <div class="est-card">
@@ -3075,6 +3077,77 @@ natInstallBankField();
     }
   }
   window.__ccResetBoot=boot();
+})();
+</script>
+
+<script>
+/* Photo search: photograph a note, fill the search from what is read, run the search.
+   Shown only to accounts with camera access. Front photo first; the back is optional. */
+(function(){
+function blobB64(b){return new Promise(function(res){var r=new FileReader();r.onload=function(){res(String(r.result).split(',')[1])};r.readAsDataURL(b)})}
+function camPick(){return new Promise(function(res){[].slice.call(document.querySelectorAll('input.campick')).forEach(function(x){x.remove()});
+  var i=document.createElement('input'),done=false;i.type='file';i.accept='image/*';i.className='campick';i.setAttribute('capture','environment');i.style.cssText='position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0';
+  function fin(f){if(done)return;done=true;res(f);setTimeout(function(){i.remove()},0)}
+  i.addEventListener('change',function(){fin(i.files&&i.files[0])});i.addEventListener('cancel',function(){fin(null)});
+  document.body.appendChild(i);i.click()})}
+function loadImg(file){return new Promise(function(res,rej){var img=new Image();img.onload=function(){res(img)};img.onerror=function(){rej(new Error('Could not read that photo.'))};img.src=URL.createObjectURL(file)})}
+function cutJpeg(img,sx,sy,sw,sh,maxEdge,maxBytes){return new Promise(function(res,rej){var k=Math.min(1,maxEdge/Math.max(sw,sh)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(sw*k));c.height=Math.max(1,Math.round(sh*k));
+  c.getContext('2d').drawImage(img,sx,sy,sw,sh,0,0,c.width,c.height);var q=0.86;(function go(){c.toBlob(function(b){if(!b)return rej(new Error('Could not read that photo.'));if(b.size>maxBytes&&q>0.5){q-=0.08;go()}else res(b)},'image/jpeg',q)})()})}
+function noteBox(img){try{var W=200,H=Math.max(1,Math.round(img.naturalHeight*W/img.naturalWidth)),c=document.createElement('canvas');c.width=W;c.height=H;var x=c.getContext('2d');x.drawImage(img,0,0,W,H);
+  var d=x.getImageData(0,0,W,H).data,m=Math.max(2,Math.round(W*0.03)),br=[],bg=[],bb=[],i,px,py;
+  for(py=0;py<H;py++)for(px=0;px<W;px++)if(px<m||px>=W-m||py<m||py>=H-m){i=(py*W+px)*4;br.push(d[i]);bg.push(d[i+1]);bb.push(d[i+2])}
+  var med=function(a){a.sort(function(p,q){return p-q});return a[a.length>>1]},R=med(br),G=med(bg),B=med(bb),cols=new Array(W).fill(0),rows=new Array(H).fill(0);
+  for(py=0;py<H;py++)for(px=0;px<W;px++){i=(py*W+px)*4;if(Math.abs(d[i]-R)+Math.abs(d[i+1]-G)+Math.abs(d[i+2]-B)>70){cols[px]++;rows[py]++}}
+  var run=function(arr,len){var best=null,st=-1;for(var k=0;k<=arr.length;k++){var on=k<arr.length&&arr[k]/len>0.12;if(on&&st<0)st=k;if(!on&&st>=0){if(!best||k-st>best[1]-best[0]+1)best=[st,k-1];st=-1}}return best};
+  var rx=run(cols,H),ry=run(rows,W);if(!rx||!ry)return null;var bw=rx[1]-rx[0]+1,bh=ry[1]-ry[0]+1,area=bw*bh/(W*H),ar=Math.max(bw,bh)/Math.min(bw,bh);
+  if(area<0.12||area>0.97||ar<1.5||ar>3.4)return null;var s=img.naturalWidth/W,mx=bw*0.03,my=bh*0.03,x0=Math.max(0,(rx[0]-mx)*s),y0=Math.max(0,(ry[0]-my)*s);
+  return {x:Math.round(x0),y:Math.round(y0),w:Math.round(Math.min(img.naturalWidth-x0,(bw+2*mx)*s)),h:Math.round(Math.min(img.naturalHeight-y0,(bh+2*my)*s))}}catch(e){return null}}
+async function readParts(file,side){var img=await loadImg(file),b=noteBox(img)||{x:0,y:0,w:img.naturalWidth,h:img.naturalHeight},wide=b.w>=b.h,out=[];
+  out.push({side:side,part:'whole',blob:await cutJpeg(img,b.x,b.y,b.w,b.h,1568,330000)});
+  if(wide){var hw=Math.round(b.w*0.56);out.push({side:side,part:'left half',blob:await cutJpeg(img,b.x,b.y,hw,b.h,1568,380000)});out.push({side:side,part:'right half',blob:await cutJpeg(img,b.x+b.w-hw,b.y,hw,b.h,1568,380000)})}
+  else{var hh=Math.round(b.h*0.56);out.push({side:side,part:'top half',blob:await cutJpeg(img,b.x,b.y,b.w,hh,1568,380000)});out.push({side:side,part:'bottom half',blob:await cutJpeg(img,b.x,b.y+b.h-hh,b.w,hh,1568,380000)})}
+  try{URL.revokeObjectURL(img.src)}catch(e){}return out}
+
+  function el(id){return document.getElementById(id)}
+  function esc(x){return String(x==null?'':x).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+  var front=null,busy=false;
+  async function read(frontFile,backFile){var ses=await sb.auth.getSession(),tok=ses.data.session&&ses.data.session.access_token;if(!tok)throw new Error('Sign in again to use photo search.');
+    var parts=await readParts(frontFile,'front');if(backFile)parts=parts.concat(await readParts(backFile,'back'));var images=[];
+    for(var i=0;i<parts.length;i++)images.push({side:parts[i].side,part:parts[i].part,data:await blobB64(parts[i].blob)});
+    var r=await fetch('/api/vault-identify',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+tok},body:JSON.stringify({images:images,media_type:'image/jpeg',context:backFile?'comps both sides':'comps front'})});
+    var j={};try{j=await r.json()}catch(e){}if(!r.ok)throw new Error(j.error||'Could not read the photo.');return j}
+  function frFor(j){var d=j.id||{},prim=(j.matches||[]).filter(function(m){return !m.variety});var fr=prim.length===1?prim[0].fr_number:(d.friedberg||'');
+    fr=String(fr||'').replace(/^fr\.?\s*/i,'').trim();var m=fr.match(/^(\d{4})([A-L])(\*?)$/);if(m&&+m[1]>=1900)fr=m[1]+'-'+m[2];return fr.replace(/\*$/,'')}
+  function fill(j){var d=j.id||{};if(typeof clearFilters==='function')clearFilters();
+    var set=function(id,v){var e=el(id);if(e&&v!=null&&v!=='')e.value=v};
+    if(d.charter){set('fCharter',String(d.charter).replace(/[^0-9]/g,''))}else{set('fFr',frFor(j))}
+    set('fYear',String(d.series||'').replace(/^series\s*/i,'').replace(/\s+/g,''));
+    var den=el('fDenom'),want=String(d.denomination||'').replace(/\s+/g,'').replace(/,/g,'');if(den&&want){var o=[].slice.call(den.options).find(function(x){return x.value===want||x.text===want});if(o)den.value=o.value||o.text}
+    var st=el('fStar');if(st)st.checked=d.star===true;
+    var all=el('frModeAll');if(all)all.checked=true}
+  function line(d){return [d.denomination,d.series&&('Series '+d.series),d.type,d.district&&('District '+d.district),d.star?'Star':'',d.friedberg&&('Fr. '+String(d.friedberg).replace(/^fr\.?\s*/i,'')),d.charter&&('Charter '+d.charter)].filter(Boolean).join(' · ')||'Could not tell what this note is.'}
+  function variety(v){if(!v||!v.both_sides)return '';var o=[];
+    if(v.same_note===false)o.push('<div style="color:#e98">The back photo does not look like the back of this note. Check it.</div>');
+    o.push('<div>'+(v.mule==='yes'?'<b>Mule:</b> the two plate numbers are different sizes.':v.mule==='no'?'Not a mule: the two plate numbers are the same size.':'Could not tell from the photos whether it is a mule.')+'</div>');
+    if(v.seal_shade)o.push('<div>Seal looks '+esc(v.seal_shade)+' green. Treat this as a suggestion: shade is hard to judge from a photo.</div>');
+    if(v.back_width)o.push('<div>Back looks '+esc(v.back_width)+'.</div>');return o.join('')}
+  function show(j,both){var d=j.id||{},box=el('ccCamBox'),g=d.grader&&d.grade?('Holder reads <b>'+esc(d.grader+' '+d.grade)+'</b>.'):d.raw_grade_estimate?('Looks about <b>'+esc(String(d.raw_grade_estimate).slice(0,30))+'</b> (estimated from the photo'+(both?'s':'')+').'):'';
+    box.style.display='';box.innerHTML='<div><b>'+esc(line(d))+'</b></div>'+(d.confidence&&d.confidence!=='high'?'<div style="color:#9aa">Not fully sure: check the search boxes.</div>':'')+(g?'<div>'+g+' The search is not narrowed by grade.</div>':'')+variety(j.variety)+
+      (both?'':'<div style="margin-top:6px"><button id="ccCamBack" class="btn btn-ghost" type="button">📷 Add the back</button> <span style="color:#9aa">Optional: checks for a mule and gives a better grade estimate.</span></div>')+
+      (j.left!=null?'<div style="color:#778;margin-top:4px">'+esc(j.left)+' photo searches left today.</div>':'');
+    var bb=el('ccCamBack');if(bb)bb.onclick=function(){go(true)}}
+  async function go(back){if(busy)return;var btn=el('ccCam'),box=el('ccCamBox');if(back&&!front)return;
+    var f=await camPick();if(!f)return;busy=true;if(!back)front=f;btn.disabled=true;btn.textContent=back?'Reading both sides…':'Reading the photo…';
+    try{var j=await read(front,back?f:null),d=j.id||{};if(!d.friedberg&&!d.charter&&!d.series&&!d.denomination&&!(j.matches||[]).length)throw new Error('Could not tell what this note is. Try again with the note filling the frame on a plain surface.');fill(j);show(j,!!back);if(typeof setView==='function')setView('sold');if(typeof doSearch==='function')await doSearch()}
+    catch(e){box.style.display='';box.innerHTML='<div style="color:#e98">'+esc(e.message||'Could not read the photo.')+'</div>'}
+    busy=false;btn.disabled=false;btn.textContent='📷 Photo search'}
+  var tries=0,shown=false;
+  async function check(){if(shown)return;var btn=el('ccCam');if(!btn)return;
+    try{if(typeof sb!=='undefined'&&sb&&sb.auth){var ses=await sb.auth.getSession();if(ses.data&&ses.data.session){var r=await sb.rpc('has_entitlement',{p_product:'vault_camera'});
+      if(r.data===true){shown=true;btn.style.display=(typeof MODE!=='undefined'&&MODE==='coins')?'none':'';btn.onclick=function(){go(false)};return}if(!r.error)return}}}catch(e){}
+    if(++tries<40)setTimeout(check,1500)}
+  var _sm=window.setMode;if(typeof _sm==='function')window.setMode=function(m){var r=_sm.apply(this,arguments);var b=el('ccCam'),x=el('ccCamBox');if(b&&shown)b.style.display=m==='coins'?'none':'';if(x&&m==='coins')x.style.display='none';return r};
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',check);else check();
 })();
 </script>
 
