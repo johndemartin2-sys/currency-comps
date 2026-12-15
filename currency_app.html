@@ -214,6 +214,11 @@ td a { color: var(--accent); text-decoration: none; }
 td a:hover { text-decoration: underline; }
 .loading-row td { text-align: center; color: var(--muted); padding: 40px; font-size: 14px; }
 .empty-row td { text-align: center; color: var(--muted); padding: 40px; }
+/* loud zero-result warning: shown in every layout when filters conflict */
+#ccZeroBanner { display: none; margin: 12px 16px; padding: 16px; border: 2px solid var(--gold); border-radius: 12px; background: rgba(201,168,76,.14); color: var(--text); font-size: 16px; line-height: 1.45; }
+#ccZeroBanner b { display: block; font-size: 19px; margin-bottom: 6px; color: var(--gold); }
+#ccZeroBanner button { display: block; width: 100%; margin-top: 10px; padding: 13px 14px; font-size: 16px; font-weight: 700; border-radius: 8px; border: 0; background: var(--gold); color: #0b0b0f; cursor: pointer; text-align: left; font-family: inherit; }
+#ccZeroBanner button.ccz-ghost { background: transparent; color: var(--gold); border: 1px solid var(--gold); }
 
 /* ── PAGINATION ── */
 .pager {
@@ -581,6 +586,7 @@ td a:hover { text-decoration: underline; }
 <!-- ═══ TABLE ═══ -->
 <div id="liveResults" style="display:none;margin-top:8px"></div>
 <div id="rawEbayNote" style="display:none;font-size:12px;color:var(--text2);margin:6px 2px;line-height:1.4">Rows marked <b>raw</b> are eBay sales with no grading company. The grade shown is the seller's own description, so it is subjective, and these sales are not counted in the price figures above.</div>
+<div id="ccZeroBanner" role="alert"></div>
 <div id="ccCardsBar"><label for="cccSort">Sort</label><select id="cccSort"><option value="sold_on:0">Newest sale first</option><option value="sold_on:1">Oldest sale first</option><option value="price_realized:0">Price: high to low</option><option value="price_realized:1">Price: low to high</option></select><label id="cccPhotoLbl"><input type="checkbox" id="cccPhotos"> Photos</label></div>
 <div id="ccTypes"></div>
 <div id="ccCards"></div>
@@ -1220,14 +1226,17 @@ async function suggestRelax() {
   });
   const starEl = document.getElementById("fStar");
   if (starEl && starEl.checked) active.push({ id: "fStar", label: "Star only" });
+  // The Type choice is a setting, not a box, so it was never tested here before.
+  if (activeSeries) active.push({ id: "__type", label: "Type" });
   if (active.length < 2) return;
 
   const results = [];
   for (const f of active) {
     const el = document.getElementById(f.id);
-    let saved;
-    if (f.id === "fStar") { saved = el.checked; el.checked = false; }
-    else { saved = el.value; el.value = ""; }
+    let saved, shown = "";
+    if (f.id === "__type") { saved = activeSeries; shown = saved; activeSeries = ""; }
+    else if (f.id === "fStar") { saved = el.checked; el.checked = false; }
+    else { saved = el.value; shown = (el.tagName === "SELECT" && el.selectedIndex >= 0) ? el.options[el.selectedIndex].text : saved; el.value = ""; }
 
     let count = 0;
     // Capped check (max 1,001 ids, 4-second limit) instead of a full exact count,
@@ -1242,10 +1251,18 @@ async function suggestRelax() {
     } catch (e) { count = 0; }
     clearTimeout(_tm);
 
-    if (f.id === "fStar") el.checked = saved; else el.value = saved;
-    if (count > 0) results.push({ id: f.id, label: f.label, count: count });
+    if (f.id === "__type") activeSeries = saved; else if (f.id === "fStar") el.checked = saved; else el.value = saved;
+    if (count > 0) results.push({ id: f.id, label: f.label, count: count, shown: String(shown || "").trim() });
   }
-  if (!results.length) return;
+  const _zb = document.getElementById("ccZeroBanner");
+  if (!results.length) {
+    if (_zb) {
+      _zb.innerHTML = '<b>No sales match these ' + active.length + ' filters together</b>Taking any one of them off still finds nothing. Clear the filters and start with one.<button type="button" class="ccz-ghost" id="cczClear">Clear all filters</button>';
+      _zb.style.display = "block";
+      const _c = document.getElementById("cczClear"); if (_c) _c.addEventListener("click", function () { if (typeof clearFilters === "function") clearFilters(); });
+    }
+    return;
+  }
 
   results.sort(function (a, b) { return b.count - a.count; });
 
@@ -1260,15 +1277,24 @@ async function suggestRelax() {
     '<tr class="empty-row"><td colspan="11">No results with all filters. Try: ' + links +
     '</td></tr>';
 
+  function _relax(id) {
+    if (id === "__type") { activeSeries = ""; if (typeof renderChips === "function") renderChips(); }
+    else { const el = document.getElementById(id); if (id === "fStar") el.checked = false; else el.value = ""; }
+    doSearch();
+  }
   tbody.querySelectorAll(".relax-link").forEach(function (a) {
-    a.addEventListener("click", function (e) {
-      e.preventDefault();
-      const id = a.dataset.id;
-      const el = document.getElementById(id);
-      if (id === "fStar") el.checked = false; else el.value = "";
-      doSearch();
-    });
+    a.addEventListener("click", function (e) { e.preventDefault(); _relax(a.dataset.id); });
   });
+  // Loud version, visible in the phone layout too: one button per filter that is blocking results.
+  if (_zb) {
+    _zb.innerHTML = '<b>These filters conflict, so nothing shows</b>The notes are here. One of your filters is hiding them:' +
+      results.slice(0, 3).map(function (r) {
+        return '<button type="button" data-id="' + r.id + '">Remove ' + esc(r.label) + (r.shown ? ' \u201c' + esc(r.shown) + '\u201d' : '') +
+          ' \u2192 ' + (r.count >= 1000 ? '1,000+' : fmt(r.count)) + ' sale' + (r.count === 1 ? '' : 's') + '</button>';
+      }).join("");
+    _zb.style.display = "block";
+    _zb.querySelectorAll("button[data-id]").forEach(function (b) { b.addEventListener("click", function () { _relax(b.dataset.id); }); });
+  }
 }
 
 
@@ -1309,6 +1335,7 @@ function renderCoinTable() {
 
 // ── RENDER TABLE ──
 function renderTable() {
+  { const _zb = document.getElementById("ccZeroBanner"); if (_zb) { _zb.style.display = "none"; _zb.innerHTML = ""; } }
   { const _rn = document.getElementById("rawEbayNote"); if (_rn) _rn.style.display = rows.some(r => r.data_quality === DQ_RAW_EBAY) ? "block" : "none"; }
   if (MODE === "coins") return renderCoinTable();
   if (!rows.length) {
