@@ -932,6 +932,12 @@ async function ccParseTitle(s) {
   // "66 grade" or "grade 66" typed with the words is read as that grade.
   const _gm = t.match(/ (?:grade (\d{1,2})|(\d{1,2}) grade) /);
   if (_gm) { const _g = parseInt(_gm[1] || _gm[2], 10); if (_g >= 1 && _g <= 70) { grade = _g; t = t.replace(_gm[0], " "); } }
+  // Seal colours name a note type (John, 2026-12-15): red seal = Legal Tender; gold seal = gold cert = Gold Certificate.
+  // The search then returns every note of that type, plus any title that says the words.
+  let typeAny = null;
+  [[/ red seals? /, "Legal Tender Note", ["red seal"]], [/ gold (?:seals?|certs?|certificates?) /, "Gold Certificate", ["gold seal", "gold cert"]]].forEach(function (x) {
+    if (!typeAny && x[0].test(t)) { typeAny = { type: x[1], titles: x[2] }; t = t.replace(x[0], " "); }
+  });
   const list = await ccLoadNicknames();
   list.forEach(function (n) {
     const p = " " + String(n.phrase).toLowerCase() + " ";
@@ -949,7 +955,7 @@ async function ccParseTitle(s) {
   const m = t.match(/ \$?(\d{1,5}) dollars? /);
   if (!denom && m) { denom = "$" + m[1]; t = t.replace(m[0], " "); }
   const rest = t.split(" ").filter(function (w) { return w && !CC_FILLER[w]; }).join(" ");
-  return { frBases: frBases, denom: denom, rest: rest, nicks: nicks, grade: grade };
+  return { frBases: frBases, denom: denom, rest: rest, nicks: nicks, grade: grade, typeAny: typeAny };
 }
 // Typo help for nickname words, scored the same way the database scores
 // similar spellings (shared three-letter chunks).
@@ -1044,6 +1050,7 @@ async function applyFilters(q) {
       q = q.eq("denomination_canonical", _p.denom).eq("is_mixed_denomination", false);
     if (_p.rest) q = applyTitleTokens(q, _p.rest);
     if (_p.grade && !v("fGradeMin") && !v("fGradeMax")) q = q.eq("grade_numeric_search", _p.grade);
+    if (_p.typeAny) q = q.or('series_canonical.eq."' + _p.typeAny.type + '",' + _p.typeAny.titles.map(function (w) { return 'title.ilike."%' + w + '%"'; }).join(","));
   }
 
   const fr = v("fFr");
