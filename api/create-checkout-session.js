@@ -112,7 +112,17 @@ async function trialAnnualOfferApplies(userId) {
   }
 }
 
+// Send the customer back to whichever of our own addresses they came from, so
+// checkout works the same on comps.jdmstrategy.com and currencycomps.com.
+const SITE_HOSTS = ["comps.jdmstrategy.com", "currencycomps.com", "www.currencycomps.com"];
+function siteBaseFor(req) {
+  const h = String((req.headers && (req.headers["x-forwarded-host"] || req.headers.host)) || "")
+    .split(",")[0].trim().toLowerCase();
+  return "https://" + (SITE_HOSTS.indexOf(h) >= 0 ? h : "comps.jdmstrategy.com");
+}
+
 module.exports = async (req, res) => {
+  const siteBase = siteBaseFor(req);
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
     return res.status(405).json({ error: "Method not allowed" });
@@ -201,12 +211,12 @@ module.exports = async (req, res) => {
         },
       },
       success_url:
-        "https://comps.jdmstrategy.com/currency_app.html?checkout=success&product=" +
+        siteBase + "/currency_app.html?checkout=success&product=" +
         product +
         "&plan=" +
         (plan === "annual" ? "annual" : "monthly") +
         "&session_id={CHECKOUT_SESSION_ID}",
-      cancel_url: "https://comps.jdmstrategy.com/currency_app.html?checkout=cancel",
+      cancel_url: siteBase + "/currency_app.html?checkout=cancel",
     });
 
     return res.status(200).json({ url: session.url });
