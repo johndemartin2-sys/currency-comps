@@ -431,6 +431,8 @@ td a:hover { text-decoration: underline; }
         <option value="PMG">PMG</option>
         <option value="PCGS">PCGS</option>
         <option value="NGC">NGC</option>
+        <option value="CGA">CGA</option>
+        <option value="other">other graded</option>
         <option value="raw">raw</option>
         <option value="unknown">unknown</option>
       </select>
@@ -889,7 +891,7 @@ async function applyCoinFilters(q) {
 function frCanon(s) {
   if (s === null || s === undefined) return null;
   var t = String(s).trim();
-  t = t.replace(/^(?:fr|f)\.?\s*/i, "");
+  t = t.replace(/^(?:friedberg|fr|f)(?![a-z])[\s.#:\-]*/i, "").replace(/^[#\-\s]+/, "");
   t = t.replace(/\s+/g, "");
   t = t.replace(/(\d)-(\d)/g, "$1~$2");
   t = t.replace(/-/g, "");
@@ -901,7 +903,7 @@ function frCanon(s) {
 }
 function frBaseCanon(s) {
   if (s === null || s === undefined) return null;
-  var t = String(s).trim().replace(/^(?:fr|f)\.?\s*/i, "").replace(/\s+/g, "");
+  var t = String(s).trim().replace(/^(?:friedberg|fr|f)(?![a-z])[\s.#:\-]*/i, "").replace(/^[#\-\s]+/, "").replace(/\s+/g, "");
   var m = t.match(/^(\d+)/);
   return m ? m[1] : null;
 }
@@ -963,12 +965,15 @@ async function applyFilters(q) {
   if (den) q = q.eq("denomination_canonical", den).eq("is_mixed_denomination", false);
 
   const svc = v("fService");
-  if (svc === "PMG" || svc === "PCGS" || svc === "NGC")
+  if (svc === "PMG" || svc === "PCGS" || svc === "NGC" || svc === "CGA")
     q = q.eq("grading_company", svc);
+  else if (svc === "other")
+    q = q.in("grading_company", ["CGC","IPG","ANACS","CACG","ICG","SEGS","PCI","NCS","Legacy"]);
   else if (svc === "raw")
-    q = q.or("grading_company.is.null,grading_company.eq.raw");
+    // eBay raw sales are stored as "unknown"; they belong with the ungraded notes.
+    q = q.or("grading_company.is.null,grading_company.eq.raw,data_quality.eq." + DQ_RAW_EBAY);
   else if (svc === "unknown")
-    q = q.eq("grading_company", "unknown");
+    q = q.eq("grading_company", "unknown").neq("data_quality", DQ_RAW_EBAY);
 
   const qual = v("fQual");
   if (qual === "PPQ") q = q.eq("ppq_epq", "PPQ");
@@ -1218,7 +1223,11 @@ function renderTable() {
     const den = r.denomination_canonical || r.display_denom || r.denomination || "—";
     const sType = r.series_canonical || r.display_type || r.series_type || "—";
     const isRawEbay = r.data_quality === DQ_RAW_EBAY;
-    const grade = (r.grade_raw || "—") + (isRawEbay ? ' <span title="' + RAW_EBAY_TIP + '" style="font-size:9px;padding:0 3px;border:1px solid var(--muted);border-radius:3px;color:var(--muted);vertical-align:middle;white-space:nowrap">raw</span>' : "");
+    // A graded sale whose stored grade text has no number shows company + number instead.
+    const _gc = r.grading_company, _gn = r.grade_numeric;
+    const _gFix = (!isRawEbay && _gc && _gc !== "raw" && _gc !== "unknown" && _gn != null && !/\d/.test(r.grade_raw || ""))
+      ? (_gc + " " + _gn + (r.ppq_epq === "PPQ" || r.ppq_epq === "EPQ" ? " " + r.ppq_epq : "")) : null;
+    const grade = (_gFix || r.grade_raw || "—") + (isRawEbay ? ' <span title="' + RAW_EBAY_TIP + '" style="font-size:9px;padding:0 3px;border:1px solid var(--muted);border-radius:3px;color:var(--muted);vertical-align:middle;white-space:nowrap">raw</span>' : "");
     const srcLabel = ({heritage_auctions:"HA", stacks_bowers:"SB", lyn_knight:"LK", greatcollections:"GC", ebay:"eBay"})[r.source] || "—";
     const t = r.title || "—";
     const url = r.lot_url || "#";
@@ -1244,11 +1253,15 @@ function renderTable() {
 // ── PAGINATION ──
 function renderPager() {
   const maxP = Math.max(0, Math.ceil(totalMatching / PER) - 1);
+  // Above 1,000 the count is an estimate, so it must not decide where paging stops:
+  // keep Next available while pages come back full, and do not show a page total.
+  const approx = totalMatching > 1000;
   document.getElementById("pgInfo").textContent = totalMatching > 0
-    ? `Page ${page + 1} of ${maxP + 1} (${ccCountText(totalMatching)} results)`
+    ? (approx ? `Page ${page + 1} (${ccCountText(totalMatching)} results)`
+              : `Page ${page + 1} of ${maxP + 1} (${ccCountText(totalMatching)} results)`)
     : "—";
   document.getElementById("pgPrev").disabled = page <= 0;
-  document.getElementById("pgNext").disabled = page >= maxP;
+  document.getElementById("pgNext").disabled = approx ? (rows.length < PER) : (page >= maxP);
 }
 function changePage(d) { page += d; runQuery(); }
 
