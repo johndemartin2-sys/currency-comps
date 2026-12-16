@@ -122,7 +122,9 @@ module.exports = async (req, res) => {
       if (got && typeof got !== "object") got = null;
       const shape = { stop: j.stop_reason || null, len: text.length, brace: text.indexOf("{") >= 0, closed: text.lastIndexOf("}") > text.indexOf("{"), blocks: (j.content || []).map((c) => c.type).join(",") };
       const filled = got && KEYS.some((k) => got[k] != null && got[k] !== "" && k !== "star" && k !== "notes" && k !== "confidence");
-      return { ok: true, id: got || {}, filled: !!filled, why: got ? (filled ? null : "nothing_read") : "unreadable_reply", shape };
+      // Kept for the failure log only: the model's own note and the start of its reply, so an empty read can be explained later.
+      const said = { note: got && got.notes ? String(got.notes).slice(0, 300) : null, reply: text.slice(0, 600) };
+      return { ok: true, id: got || {}, filled: !!filled, why: got ? (filled ? null : "nothing_read") : "unreadable_reply", shape, said };
     };
     let res1 = await ask(), tries = 1; const first = res1;
     if (!res1.ok || !res1.filled) { tries = 2; const res2 = await ask(); if (res2.ok && (res2.filled || !res1.ok)) res1 = res2; }
@@ -136,7 +138,8 @@ module.exports = async (req, res) => {
       face_plate_size: pick3(id.face_plate_size, ["micro", "macro"]), back_plate_size: pick3(id.back_plate_size, ["micro", "macro"]),
       same_note: !(id.same_note === false || String(id.same_note).toLowerCase() === "false"), reason: id.variety_reason ? String(id.variety_reason).slice(0, 200) : null };
     if (!res1.filled) {
-      await supabase.from("vault_log").insert({ user_id: uid, event: "camera_failed", detail: { where: context || null, failed: res1.why, tries, confidence: id.confidence || null, shape: res1.shape || null } });
+      await supabase.from("vault_log").insert({ user_id: uid, event: "camera_failed", detail: { where: context || null, failed: res1.why, tries, confidence: id.confidence || null, shape: res1.shape || null,
+        model_note: (res1.said && res1.said.note) || null, reply_start: (res1.said && res1.said.reply) || null } });
       return json(res, 422, { error: "Could not make out the note in that photo. Fill the frame with the note, avoid glare, and try again." });
     }
 
