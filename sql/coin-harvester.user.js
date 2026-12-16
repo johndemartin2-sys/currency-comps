@@ -1,13 +1,16 @@
 // ==UserScript==
 // @name         Heritage Coin Harvester
 // @namespace    jdmstrategy.coins
-// @version      1.6.0
+// @version      1.6.1
 // @description  Sweep + Top Up harvester for Heritage sold coin lots -> Supabase
 // @match        https://coins.ha.com/c/search/results.zx*
 // @run-at       document-idle
 // @grant        none
 // ==/UserScript==
 
+// v1.6.1 (2026-12-16): PAGE PAUSE. Waits a set number of seconds (panel 'wait', default 60,
+//   kept across Reset) before every page and slice change, so harvests run at the agreed slow
+//   pace instead of as fast as pages load. A Stop pressed during the wait is honoured.
 // v1.6.0 (2026-12-16): silver series + private-key ingest.
 //   * Writes go through the ingest-proxy Edge Function with a private harvest key
 //     (x-harvest-key), like the currency harvesters. The coin ingest RPC no longer
@@ -96,7 +99,7 @@
 
 (function () {
 'use strict';
-const VERSION = '1.6.0';
+const VERSION = '1.6.1';
 
 const SB_URL  = 'https://wqizwluccqqfkedpgvve.supabase.co';
 // Paste the coin harvester's private harvest key here after installing.
@@ -125,6 +128,25 @@ const CUR_CAT = (function(){
 })();
 // Heritage serves at most 10,000 results per query; stay under it with room to spare.
 const SLICE_CAP = 9500;
+// Seconds to wait before each page or slice change (agreed slow pace). Kept in its own key
+// so Reset does not clear it.
+const DL_KEY = 'chq14_dl', DELAY_DEFAULT = 60;
+function delaySec(){
+  const v = parseInt((el('chq14-dl') || {}).value, 10);
+  if (v >= 0) return v;
+  const s = parseInt(localStorage.getItem(DL_KEY), 10);
+  return s >= 0 ? s : DELAY_DEFAULT;
+}
+async function pauseThen(go){
+  const n = delaySec();
+  for (let i = n; i > 0; i--){
+    if (!st.running) return paint();
+    const m = el('chq14-msg'); if (m) m.textContent = (st.msg || '') + '  [next in ' + i + 's]';
+    await sleep(1000);
+  }
+  if (!st.running) return paint();
+  go();
+}
 // Facets tried, in order, to split a year that is over the cap.
 const SPLIT_FIELDS = ['mint_mark', 'coin_designation', 'coin_finish'];
 
@@ -565,7 +587,7 @@ function nextSlice(reason){
   st.expect = 1; st.total = (s.n == null ? null : s.n);
   st.msg = 'slice ' + (st.i+1) + '/' + st.slices.length + ' -> ' + s.label + '  (' + reason + ')';
   save();
-  location.href = sliceUrl(s.f, 1);
+  pauseThen(function(){ location.href = sliceUrl(s.f, 1); });
 }
 
 async function tick(){
@@ -610,7 +632,7 @@ async function tick(){
   if (st.total && page >= Math.ceil(st.total / pageSize()))
     return st.mode === 'sweep' ? nextSlice('slice complete') : finish('last page');
   st.expect = page + 1; save();
-  location.href = withPage(page + 1);
+  pauseThen(function(){ location.href = withPage(page + 1); });
 }
 
 /* ---------- facets ---------- */
@@ -797,7 +819,8 @@ function buildPanel(){
     '<div class="ln" id="chq14-mode"></div>' +
     '<div id="chq14-msg"></div>' +
     '<div class="row">SWEEP years <input id="chq14-y1" size="4"> to <input id="chq14-y2" size="4">' +
-    ' pg <input id="chq14-ps" size="3" value="' + PER_PAGE_DEFAULT + '" title="Rows per page. 50 is verified; try 72 or 100 - if Heritage ignores it the harvester auto-corrects on page 1"></div>' +
+    ' pg <input id="chq14-ps" size="3" value="' + PER_PAGE_DEFAULT + '" title="Rows per page. 50 is verified; try 72 or 100 - if Heritage ignores it the harvester auto-corrects on page 1">' +
+    ' wait <input id="chq14-dl" size="3" title="Seconds to wait before each page (slow pace)">s</div>' +
     '<div class="row" id="chq14-desigs"></div>' +
     '<div id="chq14-gaps"></div>' +
     '<div class="row"><button id="chq14-build">Build + Start Sweep</button></div>' +
@@ -816,6 +839,9 @@ function buildPanel(){
     '<label title="Include proof and specimen lots (client-side filter, not a Heritage facet)">' +
     '<input type="checkbox" id="chq14-d-PR" checked>PR</label>';
 
+  el('chq14-dl').value = String(delaySec());
+  el('chq14-dl').onchange = function(){ const v = parseInt(el('chq14-dl').value, 10);
+    if (v >= 0) localStorage.setItem(DL_KEY, String(v)); };
   el('chq14-y1').value = P('us_coin_year') || '';
   el('chq14-y2').value = P('us_coin_year') || '';
   el('chq14-build').onclick  = buildSweep;
