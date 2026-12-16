@@ -1,13 +1,31 @@
 // ==UserScript==
 // @name         Heritage Coin Harvester
 // @namespace    jdmstrategy.coins
-// @version      1.5.0
+// @version      1.6.0
 // @description  Sweep + Top Up harvester for Heritage sold coin lots -> Supabase
 // @match        https://coins.ha.com/c/search/results.zx*
 // @run-at       document-idle
 // @grant        none
 // ==/UserScript==
 
+// v1.6.0 (2026-12-16): silver series + private-key ingest.
+//   * Writes go through the ingest-proxy Edge Function with a private harvest key
+//     (x-harvest-key), like the currency harvesters. The coin ingest RPC no longer
+//     accepts the publishable key, so v1.5.0 could not write at all.
+//   * FACET-DRIVEN SLICING replaces the hand-typed DESIG_BY_CAT map. Each year is
+//     read live from Heritage's facet feed; a year over Heritage's 10,000-result
+//     limit is split by mint mark, then designation, then finish, and a split is
+//     only trusted when its parts add up EXACTLY to the year total. Anything a split
+//     cannot reach (e.g. Heritage's unmapped 'BM' designation) is counted and shown
+//     on the panel as a gap, never dropped silently.
+//   * Grader read: Heritage's service box reads 'Green CAC, PCGS' / 'Gold CAC, NGC'
+//     on stickered coins; v1.5.0 returned 'unknown' (27,912 rows on file). The CAC
+//     part is now set aside and the real grader read, with the title as fallback.
+//   * Surface: 'Deep Mirror Prooflike' / DMPL -> DPL (was read as PL).
+//   * Strike designation: 5FS/6FS counts, Heritage FL -> FBL, FH, FT.
+//   * Denomination: T$1 trade dollars -> $1.
+//   * raw capture adds cac (green/gold), details (holder text) and the slice's
+//     Heritage mint mark / designation labels, for derivation in the database.
 // v1.5.0 (2026-08-18): ENGINE hardening backported from the currency harvester v9.5.0.
 //     Extraction (pickDenom, colonial vocab, pickColor, pickStrikeType/Desig, pickSurface,
 //     mapService, parseRow) is BYTE-UNCHANGED from 1.4.12 -- a full eval of lots_coins
@@ -78,12 +96,13 @@
 
 (function () {
 'use strict';
-const VERSION = '1.5.0';
+const VERSION = '1.6.0';
 
 const SB_URL  = 'https://wqizwluccqqfkedpgvve.supabase.co';
-// Paste your Supabase publishable key here after installing. Do NOT commit a live key.
-const SB_KEY  = 'PASTE_PUBLISHABLE_KEY_HERE';
-const RPC_URL = SB_URL + '/rest/v1/rpc/ingest_heritage_coin_lot';
+// Paste the coin harvester's private harvest key here after installing.
+// Never commit a real key: the repo copy keeps the placeholder.
+const HARVEST_KEY = 'PASTE_HARVEST_KEY_HERE';
+const RPC_URL = SB_URL + '/functions/v1/ingest-proxy/ingest_heritage_coin_lot';
 const LS_KEY = 'chq14';
 
 // ROW_PAUSE must stay 0: Chrome clamps setTimeout to 1000ms in hidden tabs,
@@ -91,38 +110,23 @@ const LS_KEY = 'chq14';
 const PER_PAGE_DEFAULT = 50, ROW_PAUSE = 0, ROW_WAIT = 20000, POLL_MS = 250;
 function pageSize(){ return (st && st.ps) || PER_PAGE_DEFAULT; }
 
-// verified live 2026-07-29: Heritage coin_designation facet ids. Counts sum EXACTLY to
-// the category total, so a designation missing from the active category's list is
-// silently skipped -- lost lots, never an error. Each id below was confirmed by
-// re-querying it against that category's sold count:
-//   dimes 2078: FB 2250 = 43,065, ND 3172 = 95,730   large cents 2755: 5F 1353 = 131
-//   colonials 1915: BN 20,573 RB 537 RD 174 CA 5 DC 1 ND 4,881       = 26,171
-//   half cents 2512: BN 19,303 RB 1,307 RD 357 CA 3 ND 6             = 20,976
-//   two+three cents 4148: BN 4,624 RB 4,281 RD 1,810 PL 5 CA 4,469
-//                         DC 452 ND 24,973                           = 40,614
-//   each read live 2026-07-29 and each sums EXACTLY to its category total
-const DESIG_IDS = { RD:'3596', RB:'3595', BN:'1682', ND:'3172', CA:'1776', DC:'2053',
-                    PL:'3416', FB:'2250', '5F':'1353' };
-const DESIG_BY_CAT = {
-  '3862': ['RD','RB','BN','ND','CA','DC','PL'],   // Small Cents
-  '2755': ['BN','RB','RD','5F','ND'],             // Large Cents
-  '2078': ['FB','ND','DC','CA','PL','BN','RD'],    // Dimes
-  '1915': ['BN','RB','RD','CA','DC','ND'],        // Colonials
-  '2512': ['BN','RB','RD','CA','ND'],             // Half Cents
-  '4148': ['BN','RB','RD','PL','CA','DC','ND']    // Two and Three Cents
-};
-const DESIG_FALLBACK = ['RD','RB','BN','ND','CA','DC','PL'];
+// Heritage coin_designation ids, read live from the facet feed 2026-12-16. The ids are
+// global (the same id in every category). Slicing no longer depends on this list --
+// it reads the feed -- this map only turns a slice's id back into a code.
+const DESIG_IDS = { BN:'1682', RB:'3595', RD:'3596', '5F':'1353', '6F':'1370', FS:'2363',
+                    FB:'2250', FH:'2262', FL:'2302', PL:'3416', DM:'2089', CA:'1776',
+                    DC:'2053', ND:'3172' };
+const BY_CODE = {}; Object.keys(DESIG_IDS).forEach(function(k){ BY_CODE[DESIG_IDS[k]] = k; });
+// Heritage's facet codes -> the standard's vocabulary.
+const DESIG_STD = { FL:'FBL', DM:'DPL', CA:'CAM', DC:'DCAM' };
 const CUR_CAT = (function(){
   try { return new URL(location.href).searchParams.get('coin_category') || ''; }
   catch (e) { return ''; }
 })();
-if (!DESIG_BY_CAT[CUR_CAT]) console.warn('[harvester] no designation map for ' +
-  'coin_category ' + (CUR_CAT || '(none)') + '; using the small cent set. Verify that ' +
-  'category\'s facets sum to its total before sweeping it.');
-// ORDER drives both the chip row and the facet sweep, so it must be category specific.
-const ORDER = (DESIG_BY_CAT[CUR_CAT] || DESIG_FALLBACK).slice();
-const DESIG = {}; ORDER.forEach(function(k){ DESIG[k] = DESIG_IDS[k]; });
-const BY_CODE = {}; Object.keys(DESIG).forEach(function(k){ BY_CODE[DESIG[k]] = k; });
+// Heritage serves at most 10,000 results per query; stay under it with room to spare.
+const SLICE_CAP = 9500;
+// Facets tried, in order, to split a year that is over the cap.
+const SPLIT_FIELDS = ['mint_mark', 'coin_designation', 'coin_finish'];
 
 // MessageChannel is NOT subject to background tab timer clamping
 const sleep = ms => new Promise(function(r){
@@ -132,7 +136,7 @@ const sleep = ms => new Promise(function(r){
 const el = id => document.getElementById(id);
 
 function FRESH(){ return { mode:'idle', running:false, i:0, slices:[], cutoff:'', expect:0,
-  total:null, ps:PER_PAGE_DEFAULT, msg:'', errs:[],
+  total:null, ps:PER_PAGE_DEFAULT, msg:'', errs:[], gaps:[],
   stats:{pages:0,seen:0,new:0,upd:0,rej:0,skip:0,err:0} }; }
 
 let st = load();
@@ -149,17 +153,23 @@ function logErr(m){
 function P(n){ return new URL(location.href).searchParams.get(n) || ''; }
 function curPage(){ const m = /^(\d+)~(\d+)$/.exec(P('page')); return m ? parseInt(m[2],10) : 1; }
 function withPage(n){ const u = new URL(location.href); u.searchParams.set('page', pageSize()+'~'+n); return u.toString(); }
-function sliceUrl(year, code, page){
+// A slice is { f: { us_coin_year, mint_mark?, coin_designation?, coin_finish? },
+//               n: Heritage's count, label: text }.
+function sliceUrl(f, page){
   const u = new URL(location.href);
-  u.searchParams.set('us_coin_year', year);
-  if (code) u.searchParams.set('coin_designation', code); else u.searchParams.delete('coin_designation');
+  ['us_coin_year'].concat(SPLIT_FIELDS).forEach(function(k){
+    if (f && f[k] != null && f[k] !== '') u.searchParams.set(k, f[k]); else u.searchParams.delete(k);
+  });
   if (!u.searchParams.get('sb')) u.searchParams.set('sb','5');
   u.searchParams.set('layout','list');
   u.searchParams.set('page', pageSize()+'~'+page);
   return u.toString();
 }
 function curDesig(){ return BY_CODE[P('coin_designation')] || null; }
-function sliceLabel(){ return (P('us_coin_year')||'?') + ' ' + (curDesig()||'ALL'); }
+function sliceLabel(){
+  const s = st && st.slices && st.slices[st.i];
+  return s && s.label ? s.label : ((P('us_coin_year')||'?') + ' ' + (curDesig()||'ALL'));
+}
 function category(){
   const t = (document.title || '').split(',').slice(1).join(',').trim();
   if (t) return t;
@@ -178,7 +188,7 @@ const DENOM_TOKEN = /^(?:1C|2C|3CS|3CN|5C|H10C|10C|20C|25C|50C|1\/2C|G\$1|\$1|\$
 // Heritage also writes half cents as H1C and half-cent patterns as E1/2C, and it
 // glues holder notes onto the token with a double dash ('1/2 C--Scratched--ANACS').
 // Both are normalised to the canonical token before the main test runs.
-const DENOM_ALIAS = { 'H1C':'1/2C', 'E1/2C':'1/2C' };
+const DENOM_ALIAS = { 'H1C':'1/2C', 'E1/2C':'1/2C', 'T$1':'$1' };
 // Colonial / early-American face values sit in the same slot Heritage uses for
 // the federal tokens above, but with their own vocabulary. Normalised to match
 // the SHILLING / 2P / 3P / 6P convention already in lots_coins.denomination.
@@ -284,15 +294,22 @@ function desigHead(t){
   const m = /^([\s\S]*?\b(?:PCGS|NGC|CACG|ANACS|ICG|SEGS)\b)/.exec(s);
   return m ? m[1] : s.trim().split(/\s+/).slice(0, 12).join(' ');
 }
-function pickStrikeDesig(title){
+function pickStrikeDesig(title, d){
   const hd = desigHead(title);
-  const m = /\b(5FS|FBL|FB|FH|FT)\b/.exec(hd);
+  const m = /\b([56]FS|FBL|FB|FH|FT)\b/.exec(hd);
   if (m) return m[1];
+  const fs = /\b([56])\s*(?:full\s+steps|FS)\b/i.exec(hd);
+  if (fs) return fs[1] + 'FS';
   if (/\bfull\s+bell\s+lines\b/i.test(hd))       return 'FBL';
   if (/\bfull\s+(?:split\s+)?bands\b/i.test(hd)) return 'FB';
   if (/\bfull\s+head\b/i.test(hd))               return 'FH';
   if (/\bfull\s+torch\b/i.test(hd))              return 'FT';
   if (/\bfull\s+steps\b/i.test(hd))              return '5FS';
+  // Fall back to the slice's own Heritage designation when the title is silent.
+  if (d === 'FL') return 'FBL';
+  if (d === 'FB' || d === 'FH') return d;
+  if (d === '5F') return '5FS';
+  if (d === '6F') return '6FS';
   return null;
 }
 
@@ -300,11 +317,30 @@ function pickStrikeDesig(title){
 function pickSurface(title, d){
   if (d === 'CA') return 'CAM';
   if (d === 'DC') return 'DCAM';
+  if (d === 'DM') return 'DPL';
   if (d === 'PL') return 'PL';
-  if (/\b(ultra|deep)\s*cameo\b/i.test(title)) return 'DCAM';
-  if (/\bcameo\b/i.test(title)) return 'CAM';
-  if (/\bproof-?like\b/i.test(title)) return 'PL';
+  const hd = desigHead(title);
+  if (/\bdeep\s+mirror\s+proof-?like\b|\bDMPL\b|\bDPL\b/i.test(hd)) return 'DPL';
+  if (/\b(ultra|deep)\s*cameo\b|\bDCAM\b/i.test(hd)) return 'DCAM';
+  if (/\bcameo\b|\bCAM\b/i.test(hd)) return 'CAM';
+  if (/\bproof-?like\b|\bPL\b/i.test(hd)) return 'PL';
   return null;
+}
+
+// CAC sticker: Heritage puts it in the service box ('Green CAC, PCGS') and the title.
+function pickCac(service, title){
+  const t = (service || '') + ' ' + desigHead(title);
+  if (/\bgold\s+CAC\b/i.test(t)) return 'gold';
+  if (/\bCAC\b/.test(t)) return 'green';
+  return null;
+}
+// Details holder: the holder text gives a problem instead of a straight grade.
+// Kept word for word; the database decides the flag.
+function pickDetails(service, title){
+  const svc = String(service || '');
+  const m = /--\s*([^-][^]*?)\s*--/.exec(String(title || ''));
+  const det = /genuine|details|\bNCS\b/i.test(svc) || /\bdetails\b|\bgenuine\b/i.test(desigHead(title));
+  return det ? (m ? m[1] : (svc || 'details')) : null;
 }
 
 function toISO(s){
@@ -342,6 +378,7 @@ function parseRow(li){
   const cat = category();
   const d   = curDesig();
   const pcgsEl = li.querySelector('span.pcgs');
+  const sl = (st && st.slices && st.slices[st.i]) || null;
   const dm = /(1\/2 C|1C|2C|3CS|3CN|5C|10C|20C|25C|50C|\$1|\$2 1\/2|\$3|\$4|\$5|\$10|\$20|\$50)\b/.exec(title);
   const ym = /\b(1[6-9]\d{2}|20\d{2})\b/.exec(title);
   const vm = /\b(FS-\d{3,4}[A-Za-z]?)\b/.exec(title);
@@ -358,7 +395,7 @@ function parseRow(li){
     p_ha_category: CUR_CAT || null,
     p_denomination: denomTok || colonialDenom(title, cat) || (dm ? dm[0] : null),
     p_denomination_raw: denomTok || colonialDenom(title, cat) || (dm ? dm[0] : null),
-    p_grading_company: mapService(service),
+    p_grading_company: mapService(service, title),
     p_grade_raw: grade || null,
     p_grade_numeric: gm ? parseInt(gm[1],10) : null,
     p_has_cac: /\bCAC\b/.test(title),
@@ -370,12 +407,14 @@ function parseRow(li){
     p_rarity: null,
     p_auction_event_id: idm[1],
     p_raw: { src:'ha', title: title, url: href, service: service, grade: grade,
-             sold: pTxt, desig: d, page: curPage(), cat: cat, v: VERSION },
+             sold: pTxt, desig: d, page: curPage(), cat: cat, v: VERSION,
+             cac: pickCac(service, title), details: pickDetails(service, title),
+             ha_mm: sl && sl.mm ? sl.mm : null, ha_desig: d },
     p_series_year: ym ? parseInt(ym[1],10) : null,
     p_thumbnail_url: img ? img.src : null,
     p_color: pickColor(cat, title, d),
     p_strike_type: pickStrikeType(cat, title, grade),
-    p_strike_designation: pickStrikeDesig(title),
+    p_strike_designation: pickStrikeDesig(title, d),
     p_surface_designation: pickSurface(title, d)
   }};
 }
@@ -383,7 +422,7 @@ function parseRow(li){
 /* ---------- RPC ---------- */
 async function postOnce(payload){
   const r = await fetch(RPC_URL, { method:'POST',
-    headers:{ 'Content-Type':'application/json', 'apikey':SB_KEY, 'Authorization':'Bearer '+SB_KEY },
+    headers:{ 'Content-Type':'application/json', 'x-harvest-key':HARVEST_KEY },
     body: JSON.stringify(payload) });
   const t = await r.text();
   if (!r.ok){ const e = new Error(r.status + ' ' + t.slice(0,180)); e.status = r.status; throw e; }
@@ -403,9 +442,19 @@ async function post(payload){
 }
 
 /* ---------- grader mapping (prefix based, matches Heritage facet labels) ---------- */
-function mapService(s){
-  const t = (s || '').trim().toUpperCase();
-  if (!t) return 'raw';
+function mapService(s, title){
+  // 'Green CAC, PCGS' / 'Gold CAC, NGC': set the sticker aside, read the holder.
+  const parts = String(s || '').split(',').map(function(x){ return x.trim(); })
+                 .filter(function(x){ return x && !/^(green|gold)?\s*CAC$/i.test(x); });
+  const t = parts.join(', ').toUpperCase();
+  if (!t){
+    if (/CAC/i.test(String(s || ''))){
+      // Sticker only: the holder is in the title head.
+      const m = /\b(PCGS|NGC|ANACS|ICG|CACG|SEGS)\b/.exec(desigHead(title));
+      return m ? (m[1] === 'NCS' ? 'NGC' : m[1]) : 'unknown';
+    }
+    return 'raw';
+  }
   if (t.indexOf('CACG')  === 0) return 'CACG';
   if (t.indexOf('PCGS')  === 0) return 'PCGS';   // PCGS, PCGS Genuine
   if (t.indexOf('NGC')   === 0) return 'NGC';    // NGC, NGC Details
@@ -514,9 +563,9 @@ function nextSlice(reason){
   if (st.i >= st.slices.length) return finish('sweep finished all ' + st.slices.length + ' slices');
   const s = st.slices[st.i];
   st.expect = 1; st.total = (s.n == null ? null : s.n);
-  st.msg = 'slice ' + (st.i+1) + '/' + st.slices.length + ' -> ' + s.year + ' ' + s.desig + '  (' + reason + ')';
+  st.msg = 'slice ' + (st.i+1) + '/' + st.slices.length + ' -> ' + s.label + '  (' + reason + ')';
   save();
-  location.href = sliceUrl(s.year, DESIG[s.desig], 1);
+  location.href = sliceUrl(s.f, 1);
 }
 
 async function tick(){
@@ -565,30 +614,76 @@ async function tick(){
 }
 
 /* ---------- facets ---------- */
-async function facetCounts(year){
+// Heritage's facet feed for the current category plus filter object f.
+function facetUrl(f){
   const u = new URL('https://coins.ha.com/c/webservices/search/guided-navigation-archive.zx');
   ['archive_state','sold_status','coin_category','coin_category_child','coin_category_grandchild',
-   'dept','service','mint_mark','coin_finish'].forEach(function(k){
+   'dept','service'].forEach(function(k){
     const v = P(k); if (v) u.searchParams.set(k, v);
   });
-  u.searchParams.set('us_coin_year', year);
+  ['us_coin_year'].concat(SPLIT_FIELDS).forEach(function(k){
+    if (f && f[k] != null && f[k] !== '') u.searchParams.set(k, f[k]);
+  });
   u.searchParams.set('layout','list');
   u.searchParams.set('mode','archive');
   u.searchParams.set('si','2');
-  const j = await fetch(u.toString(), { credentials:'include' }).then(function(x){ return x.json(); });
-  const f = (j.facets || []).filter(function(x){ return x.field === 'coin_designation'; })[0];
-  const out = {};
-  ((f && f.data) || []).forEach(function(d){
-    const k = BY_CODE[String(d.value)]; if (k) out[k] = d.count;
-  });
+  return u.toString();
+}
+async function facetJson(f){
+  return await fetch(facetUrl(f), { credentials:'include' }).then(function(x){ return x.json(); });
+}
+// Exact result count for the filters: the selected category's own count.
+function totalOf(j){
+  const fs = j.facets || [];
+  for (const field of ['coin_category_grandchild','coin_category_child','coin_category']){
+    const want = P(field);
+    if (!want) continue;
+    const fc = fs.filter(function(x){ return x.field === field; })[0];
+    const it = fc && (fc.data || []).filter(function(d){ return String(d.value) === String(want); })[0];
+    if (it) return it.count;
+  }
+  return null;
+}
+// Mapped parts of one facet (unmapped values have no id and cannot be selected).
+function partsOf(j, field){
+  const fc = (j.facets || []).filter(function(x){ return x.field === field; })[0];
+  return ((fc && fc.data) || []).filter(function(d){ return !d.unmapped && /^\d+$/.test(String(d.value)); })
+    .map(function(d){ return { id:String(d.value), label:String(d.label), n:d.count }; });
+}
+// Split filter f (total n) into slices under SLICE_CAP. A facet is used only when its
+// parts add up exactly to n. Returns { slices, gaps } where gaps lists what no exact
+// split could reach.
+async function splitSlice(f, n, label, depth, j){
+  if (n <= SLICE_CAP) return { slices:[{ f:f, n:n, label:label, mm:f._mm || null }], gaps:[] };
+  if (!j) j = await facetJson(f);
+  let best = null;
+  for (const field of SPLIT_FIELDS){
+    if (f[field]) continue;
+    const ps = partsOf(j, field);
+    if (!ps.length) continue;
+    const sum = ps.reduce(function(a,p){ return a + p.n; }, 0);
+    if (sum === n){ best = { field:field, ps:ps, exact:true }; break; }
+    if (sum < n && (!best || sum > best.sum)) best = { field:field, ps:ps, sum:sum, exact:false };
+  }
+  if (!best || depth >= 3) return { slices:[{ f:f, n:n, label:label + ' OVER CAP', mm:f._mm || null }],
+                                    gaps:[{ label:label, n:n - SLICE_CAP, why:'over cap, no exact split' }] };
+  const out = { slices:[], gaps:[] };
+  if (!best.exact) out.gaps.push({ label:label, n:n - best.sum,
+                                   why:'no exact split; ' + best.field + ' leaves these unreachable' });
+  for (const p of best.ps){
+    if (!p.n) continue;
+    const g = Object.assign({}, f); g[best.field] = p.id;
+    if (best.field === 'mint_mark') g._mm = p.label;
+    const sub = await splitSlice(g, p.n, label + ' ' + p.label, depth + 1, null);
+    out.slices = out.slices.concat(sub.slices); out.gaps = out.gaps.concat(sub.gaps);
+  }
   return out;
 }
 
 async function getTotal(){
   try {
-    const c = await facetCounts(P('us_coin_year'));
-    const d = curDesig();
-    st.total = d ? (c[d] || 0) : Object.keys(c).reduce(function(a,k){ return a + c[k]; }, 0);
+    const f = {}; ['us_coin_year'].concat(SPLIT_FIELDS).forEach(function(k){ if (P(k)) f[k] = P(k); });
+    st.total = totalOf(await facetJson(f));
   } catch(e){ st.total = null; }
   save(); paint();
 }
@@ -596,30 +691,30 @@ async function getTotal(){
 /* ---------- start modes ---------- */
 async function buildSweep(){
   const y1 = parseInt(el('chq14-y1').value, 10), y2 = parseInt(el('chq14-y2').value, 10);
-  const ds = ORDER.filter(function(d){ return el('chq14-d-' + d).checked; });
-  if (!y1 || !y2 || !ds.length){ st.msg = 'need both years and at least one designation'; return paint(); }
+  if (!y1 || !y2){ st.msg = 'need both years'; return paint(); }
   const lo = Math.min(y1,y2), hi = Math.max(y1,y2);
-  st.msg = 'building queue, checking facets ' + lo + '-' + hi + ' ...'; paint();
-  const slices = [];
+  st.msg = 'building queue, reading Heritage counts ' + lo + '-' + hi + ' ...'; paint();
+  let slices = [], gaps = [];
   for (let y = lo; y <= hi; y++){
-    let c = null;
-    try { c = await facetCounts(y); } catch(e){ c = null; }
-    ds.forEach(function(d){
-      if (c && !c[d]) return;                       // prefilter zero-count slices
-      slices.push({ year:y, desig:d, n: c ? (c[d] || null) : null });
-    });
+    let j = null, n = null;
+    try { j = await facetJson({ us_coin_year:y }); n = totalOf(j); } catch(e){ j = null; }
+    if (n === 0) continue;
+    if (n == null){ gaps.push({ label:String(y), n:0, why:'count unreadable' });
+                    slices.push({ f:{ us_coin_year:y }, n:null, label:String(y) }); continue; }
+    const r = await splitSlice({ us_coin_year:y }, n, String(y), 0, j);
+    slices = slices.concat(r.slices); gaps = gaps.concat(r.gaps);
     st.msg = 'building queue ... ' + y + '  (' + slices.length + ' slices)'; paint();
   }
   if (!slices.length){ st.msg = 'no non-empty slices in that range'; return paint(); }
   const lots = slices.reduce(function(a,s){ return a + (s.n || 0); }, 0);
+  const lost = gaps.reduce(function(a,g){ return a + (g.n || 0); }, 0);
   const ps = parseInt((el('chq14-ps')||{}).value,10) || PER_PAGE_DEFAULT;
-  st = Object.assign(FRESH(), { mode:'sweep', running:true, i:0, slices:slices, expect:1, ps:ps,
+  st = Object.assign(FRESH(), { mode:'sweep', running:true, i:0, slices:slices, gaps:gaps, expect:1, ps:ps,
         total: slices[0].n || null,
         msg:'sweep armed: ' + slices.length + ' slices - ~' + lots + ' lots - ~' +
-            Math.ceil(lots/ps) + ' pages' +
-            (ps !== 50 ? ' - page size ' + ps + ' (will auto-correct if ignored)' : '') });
+            Math.ceil(lots/ps) + ' pages' + (lost ? ' - GAP ' + lost + ' lots unreachable, see panel' : ' - no gaps') });
   save(); paint();
-  location.href = sliceUrl(slices[0].year, DESIG[slices[0].desig], 1);
+  location.href = sliceUrl(slices[0].f, 1);
 }
 
 function startTopUp(){
@@ -654,8 +749,8 @@ function paint(){
   if (!el('chq14-panel')) return;
   const s = st.stats;
   el('chq14-slice').textContent = 'cat ' + (P('coin_category')||'-') + '/' + (P('coin_category_child')||'-') +
-    '  year ' + (P('us_coin_year')||'ALL') + '  desig ' + (P('coin_designation')||'-') +
-    ' -> ' + (curDesig()||'-') + '  color ' + (pickColor(category(), '', curDesig())||'-') +
+    '  year ' + (P('us_coin_year')||'ALL') + '  mm ' + (P('mint_mark')||'-') +
+    '  desig ' + (curDesig()||'-') + '  color ' + (pickColor(category(), '', curDesig())||'-') +
     '  PR ' + ((!el('chq14-d-PR') || el('chq14-d-PR').checked) ? 'on' : 'off');
   el('chq14-mode').textContent = 'mode ' + st.mode + ' ' + (st.running ? 'RUNNING' : 'idle') +
     '  page ' + curPage() + '/' + (st.total ? Math.ceil(st.total/pageSize()) : '?') +
@@ -666,6 +761,11 @@ function paint(){
   el('chq14-stats').textContent = 'pages ' + s.pages + ' - seen ' + s.seen + ' - new ' + s.new +
     ' - upd ' + s.upd + ' - rej ' + s.rej + ' - skip ' + s.skip + ' - err ' + s.err;
   el('chq14-errs').textContent = (st.errs && st.errs.length) ? st.errs.join('\n') : '';
+  const gp = (st.gaps || []).filter(function(g){ return g.n; });
+  el('chq14-gaps').textContent = gp.length
+    ? 'GAPS (' + gp.reduce(function(a,g){ return a + g.n; }, 0) + ' lots): ' +
+      gp.slice(0,4).map(function(g){ return g.label + ' ' + g.n + ' (' + g.why + ')'; }).join('; ')
+    : '';
 }
 
 function buildPanel(){
@@ -685,6 +785,7 @@ function buildPanel(){
     '#chq14-panel label{margin-right:6px;white-space:nowrap}' +
     '#chq14-panel .sep{color:#4a505a;margin-right:6px}' +
     '#chq14-stats{color:#8ee08e;margin-top:6px}' +
+    '#chq14-gaps{color:#ffb36b;margin-top:4px;word-break:break-word}' +
     '#chq14-errs{color:#ff8f8f;margin-top:4px;white-space:pre-wrap;word-break:break-word;max-height:96px;overflow:auto}';
   document.head.appendChild(css);
 
@@ -698,6 +799,7 @@ function buildPanel(){
     '<div class="row">SWEEP years <input id="chq14-y1" size="4"> to <input id="chq14-y2" size="4">' +
     ' pg <input id="chq14-ps" size="3" value="' + PER_PAGE_DEFAULT + '" title="Rows per page. 50 is verified; try 72 or 100 - if Heritage ignores it the harvester auto-corrects on page 1"></div>' +
     '<div class="row" id="chq14-desigs"></div>' +
+    '<div id="chq14-gaps"></div>' +
     '<div class="row"><button id="chq14-build">Build + Start Sweep</button></div>' +
     '<div class="row">TOP UP stop at <input id="chq14-cut" size="10" placeholder="YYYY-MM-DD"></div>' +
     '<div class="row"><button id="chq14-topup">Start Top Up</button></div>' +
@@ -710,10 +812,7 @@ function buildPanel(){
 
   // The Heritage facet chips build sweep slices; the PR chip is a client-side
   // strike-type filter (Heritage has no proof designation facet).
-  el('chq14-desigs').innerHTML = ORDER.map(function(d){
-      return '<label><input type="checkbox" id="chq14-d-' + d + '" checked>' + d + '</label>';
-    }).join('') +
-    '<span class="sep">|</span>' +
+  el('chq14-desigs').innerHTML =
     '<label title="Include proof and specimen lots (client-side filter, not a Heritage facet)">' +
     '<input type="checkbox" id="chq14-d-PR" checked>PR</label>';
 
@@ -731,6 +830,7 @@ function buildPanel(){
 }
 
 /* ---------- boot self-test ---------- */
+// v1.6.0 adds 22 silver-series, CAC and details checks (47 in all).
 // v1.5.0: pins the extraction behavior that the 2026-08-18 lots_coins eval
 // verified correct (322,912 rows, 99.99% year agreement, 0 bad grades).
 // If a future edit changes any of these answers, the panel says DO NOT SWEEP.
@@ -769,8 +869,31 @@ function coinSelfTest(tag){
   chk('svc uncertified',      mapService('Uncertified'), 'raw');
   const ym = /\b(1[6-9]\d{2}|20\d{2})\b/.exec('1909-S VDB 1C MS65 RD PCGS');
   chk('year leftmost',        ym && ym[1], '1909');
+  // v1.6.0: silver series, CAC service box, details
+  chk('denom morgan',         pickDenom('1888-S $1 MS64 Deep Mirror Prooflike PCGS. VAM-2. (PCGS# 97187)'), '$1');
+  chk('denom trade dollar',   pickDenom('1875-S T$1 MS63 PCGS'), '$1');
+  chk('denom half dollar',    pickDenom('1794 50C O-101a, T-7, R.3, Fine 12 NGC.'), '50C');
+  chk('denom quarter',        pickDenom('1916 25C Standing Liberty MS64 Full Head PCGS'), '25C');
+  chk('denom half dime',      pickDenom('1795 H10C V-4, LM-8, R.3, AU55 PCGS'), 'H10C');
+  chk('surface DMPL words',   pickSurface('1888-S $1 MS64 Deep Mirror Prooflike PCGS. VAM-2.', null), 'DPL');
+  chk('surface DMPL abbr',    pickSurface('1881-S $1 MS65 DMPL NGC', null), 'DPL');
+  chk('surface PL',           pickSurface('1880-S $1 MS65 Prooflike PCGS', null), 'PL');
+  chk('surface DM facet',     pickSurface('anything', 'DM'), 'DPL');
+  chk('desig full head',      pickStrikeDesig('1916 25C Standing Liberty MS64 Full Head PCGS'), 'FH');
+  chk('desig 6FS',            pickStrikeDesig('1950-D 5C MS66 6FS PCGS'), '6FS');
+  chk('desig 5 full steps',   pickStrikeDesig('1939 5C MS67 5 Full Steps NGC'), '5FS');
+  chk('desig FL facet',       pickStrikeDesig('1953-S 50C MS65 PCGS', 'FL'), 'FBL');
+  chk('svc green CAC PCGS',   mapService('Green CAC, PCGS', '1824/4 50C O-110a MS64+ PCGS. CAC.'), 'PCGS');
+  chk('svc gold CAC NGC',     mapService('Gold CAC, NGC', '1853 1/2 C MS63 Brown NGC. Gold CAC.'), 'NGC');
+  chk('svc CAC only title',   mapService('Green CAC', '1948 1C MS66+ Red PCGS. CAC.'), 'PCGS');
+  chk('svc empty raw',        mapService('', '1858 1C VF20'), 'raw');
+  chk('cac gold',             pickCac('Gold CAC, NGC', ''), 'gold');
+  chk('cac green',            pickCac('Green CAC, PCGS', ''), 'green');
+  chk('cac none',             pickCac('PCGS', '1888-S $1 MS64 PCGS'), null);
+  chk('details comment',      pickDetails('PCGS Genuine', '1858 1C Small Letters -- Cleaning -- PCGS Genuine. AU Details.'), 'Cleaning');
+  chk('details none',         pickDetails('PCGS', '1888-S $1 MS64 PCGS'), null);
   if (fails) console.error('[' + tag + '] COIN SELF-TEST: ' + fails + ' FAILED');
-  else console.log('[' + tag + '] coin self-test ok (25 checks)');
+  else console.log('[' + tag + '] coin self-test ok (47 checks)');
   return fails;
 }
 
@@ -779,7 +902,7 @@ function boot(){
   buildPanel(); paint();
   const tf = coinSelfTest('chq15');
   if (tf){ st.msg = 'COIN SELF-TEST FAILED (' + tf + ') - see console. Do not sweep.'; paint(); }
-  if (SB_KEY.indexOf('PASTE_') === 0){ st.msg = 'SB_KEY not set - paste your publishable key'; paint(); }
+  if (HARVEST_KEY.indexOf('PASTE_') === 0){ st.msg = 'HARVEST_KEY not set - paste the coin harvest key'; paint(); }
   if (st.running){ waitForRows().then(function(){ paint(); tick(); }); }
   else { waitForRows().then(paint); setTimeout(paint, 1200); setTimeout(paint, 3000); }
 }
