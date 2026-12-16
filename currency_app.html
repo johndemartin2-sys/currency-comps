@@ -1717,8 +1717,10 @@ function logSearch(resultCount) {
       state: g("fState"),
       charter: g("fCharter"),
       series: activeSeries,
-      star_only: !!document.getElementById("fStar")?.checked
+      star_only: !!document.getElementById("fStar")?.checked,
+      via: window.__ccVia || ""
     };
+    window.__ccVia = "";
     Object.keys(filters).forEach(k => { if (filters[k] === "" || filters[k] === false) delete filters[k]; });
     sb.from("search_log").insert({
       session_id:   getCcSessionId(),
@@ -3280,7 +3282,7 @@ async function readParts(file,side){var img=await loadImg(file),b=noteBox(img)||
     var bb=el('ccCamBack');if(bb)bb.onclick=function(){go(true)}}
   async function go(back){if(busy)return;var btn=el('ccCam'),box=el('ccCamBox');if(back&&!front)return;
     var f=await camPick();if(!f)return;busy=true;if(!back)front=f;btn.disabled=true;btn.textContent=back?'Reading both sides…':'Reading the photo…';
-    try{var j=await read(front,back?f:null),d=j.id||{};if(!d.friedberg&&!d.charter&&!d.series&&!d.denomination&&!(j.matches||[]).length)throw new Error('Could not tell what this note is. Try again with the note filling the frame on a plain surface.');fill(j);show(j,!!back);if(typeof setView==='function')setView('sold');if(typeof doSearch==='function')await doSearch()}
+    try{var j=await read(front,back?f:null),d=j.id||{};if(!d.friedberg&&!d.charter&&!d.series&&!d.denomination&&!(j.matches||[]).length)throw new Error('Could not tell what this note is. Try again with the note filling the frame on a plain surface.');fill(j);show(j,!!back);if(typeof setView==='function')setView('sold');window.__ccVia='photo';if(typeof doSearch==='function')await doSearch();window.__ccVia=''}
     catch(e){box.style.display='';box.innerHTML='<div style="color:#e98">'+esc(e.message||'Could not read the photo.')+'</div>'}
     busy=false;btn.disabled=false;btn.textContent='📷 Photo search'}
   var tries=0,shown=false;
