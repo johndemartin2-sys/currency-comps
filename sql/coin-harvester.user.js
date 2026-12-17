@@ -1,13 +1,26 @@
 // ==UserScript==
 // @name         Heritage Coin Harvester
 // @namespace    jdmstrategy.coins
-// @version      1.6.1
+// @version      1.6.2
 // @description  Sweep + Top Up harvester for Heritage sold coin lots -> Supabase
 // @match        https://coins.ha.com/c/search/results.zx*
 // @run-at       document-idle
 // @grant        none
 // ==/UserScript==
 
+// v1.6.2 (2026-12-16): OLDEST-FIRST PASS, BLOCK STOP, PER-TAB STATE.
+//   * A slice over Heritage's 10,000 cap that no facet splits exactly now gets a second
+//     pass sorted oldest-first. The newest-first pass stops at 10,000; the oldest-first
+//     pass reads only the remaining lots (n - 10,000, plus 2 pages of overlap). Every
+//     over-cap slice is under 20,000, so the two passes reach all of it. The oldest-first
+//     sort code is read from Heritage's own sort menu, and page dates are checked to be
+//     rising; if either fails the run stops instead of guessing.
+//   * BLOCK STOP. When Heritage answers with a bot check or 403, the run stops on the
+//     same slice and page instead of skipping slice after slice. Resume reloads that page.
+//     Any slice that is skipped for another reason is now listed on the panel as a gap.
+//   * PER-TAB STATE. Run state is kept per browser tab, so two tabs can sweep different
+//     categories at once. Open the second tab fresh (not Duplicate Tab). A tab that
+//     already holds a v1.6.1 run picks that run up unchanged.
 // v1.6.1 (2026-12-16): PAGE PAUSE. Waits a set number of seconds (panel 'wait', default 60,
 //   kept across Reset) before every page and slice change, so harvests run at the agreed slow
 //   pace instead of as fast as pages load. A Stop pressed during the wait is honoured.
@@ -99,14 +112,32 @@
 
 (function () {
 'use strict';
-const VERSION = '1.6.1';
+const VERSION = '1.6.2';
 
 const SB_URL  = 'https://wqizwluccqqfkedpgvve.supabase.co';
 // Paste the coin harvester's private harvest key here after installing.
 // Never commit a real key: the repo copy keeps the placeholder.
 const HARVEST_KEY = 'PASTE_HARVEST_KEY_HERE';
 const RPC_URL = SB_URL + '/functions/v1/ingest-proxy/ingest_heritage_coin_lot';
-const LS_KEY = 'chq14';
+const LS_BASE = 'chq14';
+// v1.6.2: one run per tab. sessionStorage survives reloads in the same tab but is not
+// shared between tabs. A tab with no id adopts an unclaimed v1.6.1 run, if one exists.
+const TAB_ID = (function(){
+  try {
+    let t = sessionStorage.getItem('chq14_tab');
+    if (!t){
+      t = Date.now().toString(36) + Math.random().toString(36).slice(2,6);
+      sessionStorage.setItem('chq14_tab', t);
+      const old = localStorage.getItem(LS_BASE);
+      if (old && !localStorage.getItem(LS_BASE + ':claimed')){
+        localStorage.setItem(LS_BASE + ':' + t, old);
+        localStorage.setItem(LS_BASE + ':claimed', t);
+      }
+    }
+    return t;
+  } catch(e){ return 'x'; }
+})();
+const LS_KEY = LS_BASE + ':' + TAB_ID;
 
 // ROW_PAUSE must stay 0: Chrome clamps setTimeout to 1000ms in hidden tabs,
 // which stretched a 50 row page from 6s to 50s. See sleep() below.
@@ -128,6 +159,8 @@ const CUR_CAT = (function(){
 })();
 // Heritage serves at most 10,000 results per query; stay under it with room to spare.
 const SLICE_CAP = 9500;
+const HERITAGE_CAP = 10000;   // what Heritage will actually serve per query
+const OVERLAP_PAGES = 2;      // extra oldest-first pages read past the halfway point
 // Seconds to wait before each page or slice change (agreed slow pace). Kept in its own key
 // so Reset does not clear it.
 const DL_KEY = 'chq14_dl', DELAY_DEFAULT = 60;
@@ -158,13 +191,30 @@ const sleep = ms => new Promise(function(r){
 const el = id => document.getElementById(id);
 
 function FRESH(){ return { mode:'idle', running:false, i:0, slices:[], cutoff:'', expect:0,
-  total:null, ps:PER_PAGE_DEFAULT, msg:'', errs:[], gaps:[],
+  total:null, ps:PER_PAGE_DEFAULT, msg:'', errs:[], gaps:[], sbOld:null, blocked:false, prevNewest:null,
   stats:{pages:0,seen:0,new:0,upd:0,rej:0,skip:0,err:0} }; }
 
 let st = load();
 function load(){ try { const o = Object.assign(FRESH(), JSON.parse(localStorage.getItem(LS_KEY)));
-                       if (!o.errs) o.errs = []; return o; }
+                       if (!o.errs) o.errs = []; return upgradeSlices(o); }
                 catch(e){ return FRESH(); } }
+// v1.6.2: a v1.6.1 queue marks over-cap slices 'X OVER CAP'. Turn each into the
+// newest-first + oldest-first pair in place (no Heritage requests) and drop its gap line.
+function upgradeSlices(o){
+  if (!o.slices || !o.slices.some(function(s){ return / OVER CAP$/.test(s.label || ''); })) return o;
+  const out = []; let shift = 0;
+  o.slices.forEach(function(s, k){
+    if (/ OVER CAP$/.test(s.label || '') && s.n){
+      const base = s.label.replace(/ OVER CAP$/, '');
+      const pair = overCap(s.f, s.n, base).slices;
+      out.push(pair[0], pair[1]);
+      if (k < o.i) shift++;
+    } else out.push(s);
+  });
+  o.i += shift; o.slices = out;
+  o.gaps = (o.gaps || []).filter(function(g){ return g.why !== 'over cap, no exact split'; });
+  return o;
+}
 function save(){ try { localStorage.setItem(LS_KEY, JSON.stringify(st)); } catch(e){} }
 function logErr(m){
   st.errs.unshift(m.slice(0,180));
@@ -177,12 +227,12 @@ function curPage(){ const m = /^(\d+)~(\d+)$/.exec(P('page')); return m ? parseI
 function withPage(n){ const u = new URL(location.href); u.searchParams.set('page', pageSize()+'~'+n); return u.toString(); }
 // A slice is { f: { us_coin_year, mint_mark?, coin_designation?, coin_finish? },
 //               n: Heritage's count, label: text }.
-function sliceUrl(f, page){
+function sliceUrl(f, page, asc){
   const u = new URL(location.href);
+  if (asc && st.sbOld) u.searchParams.set('sb', st.sbOld); else u.searchParams.set('sb','5');
   ['us_coin_year'].concat(SPLIT_FIELDS).forEach(function(k){
     if (f && f[k] != null && f[k] !== '') u.searchParams.set(k, f[k]); else u.searchParams.delete(k);
   });
-  if (!u.searchParams.get('sb')) u.searchParams.set('sb','5');
   u.searchParams.set('layout','list');
   u.searchParams.set('page', pageSize()+'~'+page);
   return u.toString();
@@ -510,7 +560,7 @@ const POST_WORKERS = 4;   // v1.5.0 (from currency v9.3.0): pooled posts per pag
 async function processPage(dry){
   const rows = Array.prototype.slice.call(document.querySelectorAll('li.item-block'));
   const r = { seen:0, ins:0, upd:0, rej:0, skip:0, err:0, noPrice:0,
-              newest:null, oldest:null, breaker:false };
+              newest:null, oldest:null, first:null, last:null, breaker:false };
   // PR chip: Heritage exposes no proof facet, so proofs are filtered client-side.
   const wantPR = !el('chq14-d-PR') || el('chq14-d-PR').checked;
   // phase 1: parse every row (sequential, cheap)
@@ -527,6 +577,8 @@ async function processPage(dry){
     if (p.sold_on){
       if (!r.newest || p.sold_on > r.newest) r.newest = p.sold_on;
       if (!r.oldest || p.sold_on < r.oldest) r.oldest = p.sold_on;
+      if (!r.first) r.first = p.sold_on;
+      r.last = p.sold_on;
     }
     if (!wantPR && p.payload.p_strike_type !== 'BUSINESS'){ r.skip++; continue; }
     if (dry){ r.skip++; continue; }
@@ -573,6 +625,37 @@ function tally(r){
   s.rej += r.rej; s.skip += r.skip; s.err += r.err;
 }
 
+/* ---------- oldest-first sort ---------- */
+// Heritage's sort menu: read the option whose text says oldest / earliest / ascending
+// for date. Returns the sb code, or null if the page shows no such option.
+const OLDEST_RX = /(oldest|earliest)|(date|sold|ending|end date|sale).{0,20}(asc|ascending|old.{0,4}new|low.{0,4}high)/i;
+function sbFromText(txt, val){
+  if (!OLDEST_RX.test(String(txt || ''))) return null;
+  const m = /(?:[?&]|^)sb=(\d+)/.exec(String(val || '')) || /^(\d+)$/.exec(String(val || '').trim());
+  return m ? m[1] : null;
+}
+function findOldestSort(doc){
+  doc = doc || document;
+  const opts = Array.prototype.slice.call(doc.querySelectorAll('select option'));
+  for (const o of opts){ const c = sbFromText(o.textContent, o.value); if (c && c !== '5') return c; }
+  const links = Array.prototype.slice.call(doc.querySelectorAll('a[href*="sb="]'));
+  for (const a of links){ const c = sbFromText(a.textContent, a.getAttribute('href')); if (c && c !== '5') return c; }
+  return null;
+}
+// Bot check or block page in place of results.
+const BLOCK_RX = /(access denied|pardon our interruption|verify you are (a )?human|unusual traffic|captcha|are you a robot|request blocked|403 forbidden)/i;
+function looksBlocked(doc){
+  doc = doc || document;
+  const t = ((doc.title || '') + ' ' + ((doc.body && doc.body.innerText) || '').slice(0, 3000));
+  if (BLOCK_RX.test(t)) return true;
+  // Results page chrome missing entirely (only our panel on the page).
+  return !doc.querySelector('li.item-block, .search-results, #search-results, .facet, header, nav');
+}
+async function statusOf(url){
+  try { const x = await fetch(url, { credentials:'include', method:'GET' }); return x.status; }
+  catch(e){ return 0; }
+}
+
 /* ---------- run control ---------- */
 function finish(msg){
   st.running = false; st.expect = 0;
@@ -580,15 +663,26 @@ function finish(msg){
   save(); paint();
 }
 
-function nextSlice(reason){
+function nextSlice(reason, skipped){
+  const was = st.slices[st.i];
+  if (skipped && was) st.gaps.push({ label:was.label, n:(was.n || 0), why:'skipped: ' + reason });
   st.i++;
   if (st.i >= st.slices.length) return finish('sweep finished all ' + st.slices.length + ' slices');
   const s = st.slices[st.i];
-  st.expect = 1; st.total = (s.n == null ? null : s.n);
+  st.expect = 1; st.total = (s.n == null ? null : s.n); st.prevNewest = null;
+  if (s.asc && !st.sbOld){
+    st.sbOld = findOldestSort();
+    if (!st.sbOld){
+      st.running = false;
+      st.msg = 'STOPPED: cannot find Heritage oldest-first sort for ' + s.label + '. Tell Claude.';
+      save(); return paint();
+    }
+  }
   st.msg = 'slice ' + (st.i+1) + '/' + st.slices.length + ' -> ' + s.label + '  (' + reason + ')';
   save();
-  pauseThen(function(){ location.href = sliceUrl(s.f, 1); });
+  pauseThen(function(){ location.href = sliceUrl(s.f, 1, s.asc); });
 }
+function curSlice(){ return st.mode === 'sweep' ? st.slices[st.i] : null; }
 
 async function tick(){
   if (!st.running) return;
@@ -616,13 +710,38 @@ async function tick(){
   if (r.seen && r.noPrice === r.seen)
     return finish('prices hidden - sign in to Heritage again');
   if (!r.seen){
-    if (!got) return st.mode === 'sweep'
-      ? nextSlice('rows never rendered on page ' + page)
-      : finish('rows never rendered on page ' + page);
+    if (!got){
+      const code = await statusOf(location.href);
+      if (code === 403 || code === 429 || looksBlocked()){
+        st.running = false; st.blocked = true;
+        st.msg = 'BLOCKED by Heritage (' + (code || 'check page') + ') on ' + sliceLabel() + ' page ' + page +
+                 '. Clear the check in this tab, then press Resume.';
+        save(); return paint();
+      }
+      return st.mode === 'sweep'
+        ? nextSlice('rows never rendered on page ' + page, true)
+        : finish('rows never rendered on page ' + page);
+    }
     return st.mode === 'sweep'
       ? nextSlice('empty slice ' + sliceLabel())
       : finish('no rows on page ' + page);
   }
+  st.blocked = false;
+  const cs = curSlice();
+  if (cs && cs.asc){
+    // Oldest-first must give rising dates: within the page, and from page to page.
+    const bad = (r.first && r.last && r.first > r.last) || (st.prevNewest && r.oldest && r.oldest < st.prevNewest);
+    if (bad){
+      st.running = false;
+      st.msg = 'STOPPED: ' + cs.label + ' page ' + page + ' is not oldest-first (sort ' + st.sbOld + '). Tell Claude.';
+      save(); return paint();
+    }
+    st.prevNewest = r.newest;
+    const need = Math.ceil((cs.need || 0) / pageSize()) + OVERLAP_PAGES;
+    if (page >= need) return nextSlice('oldest-first pass complete (' + page + ' pages)');
+  }
+  if (cs && cs.capPages && page >= Math.floor(HERITAGE_CAP / pageSize()))
+    return nextSlice('newest-first pass reached Heritage 10,000 cap');
   if (st.mode === 'topup'){
     if (r.upd === r.seen) return finish('whole page already harvested');
     if (st.cutoff && r.newest && r.newest <= st.cutoff) return finish('reached cutoff ' + st.cutoff);
@@ -675,6 +794,17 @@ function partsOf(j, field){
 // Split filter f (total n) into slices under SLICE_CAP. A facet is used only when its
 // parts add up exactly to n. Returns { slices, gaps } where gaps lists what no exact
 // split could reach.
+// v1.6.2: an over-cap slice becomes two passes. Newest-first reads Heritage's first
+// 10,000; oldest-first reads the rest. Only lots past 20,000 stay a gap.
+function overCap(f, n, label){
+  const mm = f._mm || null;
+  const rest = n - HERITAGE_CAP;
+  const out = { slices:[ { f:f, n:n, label:label + ' NEWEST', mm:mm, capPages:true },
+                         { f:f, n:n, label:label + ' OLDEST', mm:mm, asc:true, need:rest } ],
+                gaps:[] };
+  if (rest > HERITAGE_CAP) out.gaps.push({ label:label, n:rest - HERITAGE_CAP, why:'over 20,000, past both passes' });
+  return out;
+}
 async function splitSlice(f, n, label, depth, j){
   if (n <= SLICE_CAP) return { slices:[{ f:f, n:n, label:label, mm:f._mm || null }], gaps:[] };
   if (!j) j = await facetJson(f);
@@ -687,8 +817,7 @@ async function splitSlice(f, n, label, depth, j){
     if (sum === n){ best = { field:field, ps:ps, exact:true }; break; }
     if (sum < n && (!best || sum > best.sum)) best = { field:field, ps:ps, sum:sum, exact:false };
   }
-  if (!best || depth >= 3) return { slices:[{ f:f, n:n, label:label + ' OVER CAP', mm:f._mm || null }],
-                                    gaps:[{ label:label, n:n - SLICE_CAP, why:'over cap, no exact split' }] };
+  if (!best || depth >= 3) return overCap(f, n, label);
   const out = { slices:[], gaps:[] };
   if (!best.exact) out.gaps.push({ label:label, n:n - best.sum,
                                    why:'no exact split; ' + best.field + ' leaves these unreachable' });
@@ -848,7 +977,12 @@ function buildPanel(){
   el('chq14-topup').onclick  = startTopUp;
   el('chq14-dry').onclick    = function(){ onePage(true); };
   el('chq14-page').onclick   = function(){ onePage(false); };
-  el('chq14-resume').onclick = function(){ st.running = true; st.msg = 'resumed'; save(); paint(); tick(); };
+  el('chq14-resume').onclick = function(){
+    st.running = true; st.msg = 'resumed';
+    const cs = curSlice();
+    if (st.blocked && cs){ st.blocked = false; save();
+      return (location.href = sliceUrl(cs.f, st.expect || 1, cs.asc)); }
+    save(); paint(); tick(); };
   el('chq14-stop').onclick   = function(){ st.running = false; st.msg = 'stopped by user'; save(); paint(); };
   el('chq14-reset').onclick  = function(){ localStorage.removeItem(LS_KEY); st = FRESH();
                                            st.msg = 'state cleared'; paint(); };
@@ -856,7 +990,7 @@ function buildPanel(){
 }
 
 /* ---------- boot self-test ---------- */
-// v1.6.0 adds 22 silver-series, CAC and details checks (47 in all).
+// v1.6.0 adds 22 silver-series, CAC and details checks (47 in all). v1.6.2 adds 7 (54).
 // v1.5.0: pins the extraction behavior that the 2026-08-18 lots_coins eval
 // verified correct (322,912 rows, 99.99% year agreement, 0 bad grades).
 // If a future edit changes any of these answers, the panel says DO NOT SWEEP.
@@ -918,8 +1052,19 @@ function coinSelfTest(tag){
   chk('cac none',             pickCac('PCGS', '1888-S $1 MS64 PCGS'), null);
   chk('details comment',      pickDetails('PCGS Genuine', '1858 1C Small Letters -- Cleaning -- PCGS Genuine. AU Details.'), 'Cleaning');
   chk('details none',         pickDetails('PCGS', '1888-S $1 MS64 PCGS'), null);
+  // v1.6.2: oldest-first sort, over-cap passes, queue upgrade
+  chk('sb oldest option',     sbFromText('Sold Date: Oldest', '/c/search/results.zx?sb=7&x=1'), '7');
+  chk('sb date ascending',    sbFromText('Date Ascending', '12'), '12');
+  chk('sb newest ignored',    sbFromText('Sold Date: Newest', '?sb=5'), null);
+  const oc = overCap({ us_coin_year:1878 }, 17034, '1878 P');
+  chk('overcap two passes',   oc.slices.length + ':' + !!oc.slices[1].asc + ':' + oc.slices[1].need, '2:true:7034');
+  chk('overcap no gap <20k',  oc.gaps.length, 0);
+  chk('overcap gap >20k',     overCap({}, 23000, 'x').gaps[0].n, 3000);
+  const up = upgradeSlices({ i:3, slices:[{label:'a',n:1},{label:'b OVER CAP',n:12000,f:{}},{label:'c',n:1},{label:'d',n:1}],
+                             gaps:[{label:'b',n:2000,why:'over cap, no exact split'},{label:'z',n:5,why:'other'}] });
+  chk('upgrade slices',       up.slices.length + ':' + up.i + ':' + up.slices[1].label + ':' + up.gaps.length, '5:4:b NEWEST:1');
   if (fails) console.error('[' + tag + '] COIN SELF-TEST: ' + fails + ' FAILED');
-  else console.log('[' + tag + '] coin self-test ok (47 checks)');
+  else console.log('[' + tag + '] coin self-test ok (54 checks)');
   return fails;
 }
 
