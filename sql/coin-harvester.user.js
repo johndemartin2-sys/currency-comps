@@ -1,13 +1,18 @@
 // ==UserScript==
 // @name         Heritage Coin Harvester
 // @namespace    jdmstrategy.coins
-// @version      1.6.2
+// @version      1.6.3
 // @description  Sweep + Top Up harvester for Heritage sold coin lots -> Supabase
 // @match        https://coins.ha.com/c/search/results.zx*
 // @run-at       document-idle
 // @grant        none
 // ==/UserScript==
 
+// v1.6.3 (2026-12-16): Heritage's sort menu ('Most Recent Sales' / 'Oldest Sales') is driven
+//   by script; its links carry no sb code, so v1.6.2 could not read the oldest-first code.
+//   Read live 2026-12-16: 'Oldest Sales' = sb 4 (1878-P DM page 1 ran Aug 1995 -> Sep 2002).
+//   When the menu shows 'Oldest Sales' with no code, sb 4 is used; the rising-date check
+//   still stops the run if Heritage ever changes it.
 // v1.6.2 (2026-12-16): OLDEST-FIRST PASS, BLOCK STOP, PER-TAB STATE.
 //   * A slice over Heritage's 10,000 cap that no facet splits exactly now gets a second
 //     pass sorted oldest-first. The newest-first pass stops at 10,000; the oldest-first
@@ -112,7 +117,7 @@
 
 (function () {
 'use strict';
-const VERSION = '1.6.2';
+const VERSION = '1.6.3';
 
 const SB_URL  = 'https://wqizwluccqqfkedpgvve.supabase.co';
 // Paste the coin harvester's private harvest key here after installing.
@@ -628,6 +633,7 @@ function tally(r){
 /* ---------- oldest-first sort ---------- */
 // Heritage's sort menu: read the option whose text says oldest / earliest / ascending
 // for date. Returns the sb code, or null if the page shows no such option.
+const SB_OLDEST_KNOWN = '4';   // 'Oldest Sales', read live 2026-12-16
 const OLDEST_RX = /(oldest|earliest)|(date|sold|ending|end date|sale).{0,20}(asc|ascending|old.{0,4}new|low.{0,4}high)/i;
 function sbFromText(txt, val){
   if (!OLDEST_RX.test(String(txt || ''))) return null;
@@ -640,7 +646,9 @@ function findOldestSort(doc){
   for (const o of opts){ const c = sbFromText(o.textContent, o.value); if (c && c !== '5') return c; }
   const links = Array.prototype.slice.call(doc.querySelectorAll('a[href*="sb="]'));
   for (const a of links){ const c = sbFromText(a.textContent, a.getAttribute('href')); if (c && c !== '5') return c; }
-  return null;
+  const named = Array.prototype.slice.call(doc.querySelectorAll('a, li'))
+    .some(function(e){ return /^\s*Oldest Sales\s*$/i.test(e.textContent || ''); });
+  return named ? SB_OLDEST_KNOWN : null;
 }
 // Bot check or block page in place of results.
 const BLOCK_RX = /(access denied|pardon our interruption|verify you are (a )?human|unusual traffic|captcha|are you a robot|request blocked|403 forbidden)/i;
@@ -990,7 +998,7 @@ function buildPanel(){
 }
 
 /* ---------- boot self-test ---------- */
-// v1.6.0 adds 22 silver-series, CAC and details checks (47 in all). v1.6.2 adds 7 (54).
+// v1.6.0 adds 22 silver-series, CAC and details checks (47 in all). v1.6.2 adds 7 (54); v1.6.3 adds 1 (55).
 // v1.5.0: pins the extraction behavior that the 2026-08-18 lots_coins eval
 // verified correct (322,912 rows, 99.99% year agreement, 0 bad grades).
 // If a future edit changes any of these answers, the panel says DO NOT SWEEP.
@@ -1055,6 +1063,7 @@ function coinSelfTest(tag){
   // v1.6.2: oldest-first sort, over-cap passes, queue upgrade
   chk('sb oldest option',     sbFromText('Sold Date: Oldest', '/c/search/results.zx?sb=7&x=1'), '7');
   chk('sb date ascending',    sbFromText('Date Ascending', '12'), '12');
+  chk('sb Oldest Sales menu', findOldestSort(new DOMParser().parseFromString('<div class="sort-selector"><ul><li><a href="#">Most Recent Sales</a></li><li><a href="#">Oldest Sales</a></li></ul></div>','text/html')), '4');
   chk('sb newest ignored',    sbFromText('Sold Date: Newest', '?sb=5'), null);
   const oc = overCap({ us_coin_year:1878 }, 17034, '1878 P');
   chk('overcap two passes',   oc.slices.length + ':' + !!oc.slices[1].asc + ':' + oc.slices[1].need, '2:true:7034');
@@ -1064,7 +1073,7 @@ function coinSelfTest(tag){
                              gaps:[{label:'b',n:2000,why:'over cap, no exact split'},{label:'z',n:5,why:'other'}] });
   chk('upgrade slices',       up.slices.length + ':' + up.i + ':' + up.slices[1].label + ':' + up.gaps.length, '5:4:b NEWEST:1');
   if (fails) console.error('[' + tag + '] COIN SELF-TEST: ' + fails + ' FAILED');
-  else console.log('[' + tag + '] coin self-test ok (54 checks)');
+  else console.log('[' + tag + '] coin self-test ok (55 checks)');
   return fails;
 }
 
