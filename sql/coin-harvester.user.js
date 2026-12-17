@@ -1,13 +1,18 @@
 // ==UserScript==
 // @name         Heritage Coin Harvester
 // @namespace    jdmstrategy.coins
-// @version      1.6.3
+// @version      1.6.4
 // @description  Sweep + Top Up harvester for Heritage sold coin lots -> Supabase
 // @match        https://coins.ha.com/c/search/results.zx*
 // @run-at       document-idle
 // @grant        none
 // ==/UserScript==
 
+// v1.6.4 (2026-12-17): HIDDEN-TAB WAIT FIX. The page wait counted down with 60 one-second
+//   timers. Chrome slows chained timers in a hidden tab to about one a minute, so a 60s wait
+//   took about an hour (seen overnight 2026-12-16/17: ~5 pages an hour). The wait is now one
+//   timer for the whole delay, which Chrome does not stretch; the on-screen countdown is
+//   display only. Stop during the wait is still honoured.
 // v1.6.3 (2026-12-16): Heritage's sort menu ('Most Recent Sales' / 'Oldest Sales') is driven
 //   by script; its links carry no sb code, so v1.6.2 could not read the oldest-first code.
 //   Read live 2026-12-16: 'Oldest Sales' = sb 4 (1878-P DM page 1 ran Aug 1995 -> Sep 2002).
@@ -117,7 +122,7 @@
 
 (function () {
 'use strict';
-const VERSION = '1.6.3';
+const VERSION = '1.6.4';
 
 const SB_URL  = 'https://wqizwluccqqfkedpgvve.supabase.co';
 // Paste the coin harvester's private harvest key here after installing.
@@ -175,15 +180,20 @@ function delaySec(){
   const s = parseInt(localStorage.getItem(DL_KEY), 10);
   return s >= 0 ? s : DELAY_DEFAULT;
 }
-async function pauseThen(go){
+function pauseThen(go){
   const n = delaySec();
-  for (let i = n; i > 0; i--){
+  const end = Date.now() + n * 1000;
+  // Display only: may tick slowly in a hidden tab, which no longer matters.
+  const show = setInterval(function(){
+    const m = el('chq14-msg');
+    if (m) m.textContent = (st.msg || '') + '  [next in ' + Math.max(0, Math.ceil((end - Date.now())/1000)) + 's]';
+  }, 1000);
+  // One timer for the whole wait: not subject to Chrome's chained-timer throttling.
+  setTimeout(function(){
+    clearInterval(show);
     if (!st.running) return paint();
-    const m = el('chq14-msg'); if (m) m.textContent = (st.msg || '') + '  [next in ' + i + 's]';
-    await sleep(1000);
-  }
-  if (!st.running) return paint();
-  go();
+    go();
+  }, n * 1000);
 }
 // Facets tried, in order, to split a year that is over the cap.
 const SPLIT_FIELDS = ['mint_mark', 'coin_designation', 'coin_finish'];
