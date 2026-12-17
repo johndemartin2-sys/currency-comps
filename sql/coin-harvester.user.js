@@ -1,13 +1,20 @@
 // ==UserScript==
 // @name         Heritage Coin Harvester
 // @namespace    jdmstrategy.coins
-// @version      1.6.4
+// @version      1.6.5
 // @description  Sweep + Top Up harvester for Heritage sold coin lots -> Supabase
 // @match        https://coins.ha.com/c/search/results.zx*
 // @run-at       document-idle
 // @grant        none
 // ==/UserScript==
 
+// v1.6.5 (2026-12-17): HERITAGE CAP IS 5,000, NOT 10,000. Read live 2026-12-17: Heritage serves
+//   at most 100 pages of 50 per search; page 150 of 1878-CC plain MS returns page 100's lots.
+//   Every slice between 5,000 and 10,000 was losing everything past 5,000 (35 slices in the
+//   dollars queue). Slices now split under 4,750; anything a facet cannot split exactly gets a
+//   newest-first pass (100 pages) plus an oldest-first pass for the rest, which reaches all of a
+//   slice up to 10,000. A running queue is upgraded in place: slices still ahead get their
+//   oldest-first pass next to them; slices already done get it added at the end of the queue.
 // v1.6.4 (2026-12-17): HIDDEN-TAB WAIT FIX. The page wait counted down with 60 one-second
 //   timers. Chrome slows chained timers in a hidden tab to about one a minute, so a 60s wait
 //   took about an hour (seen overnight 2026-12-16/17: ~5 pages an hour). The wait is now one
@@ -122,7 +129,7 @@
 
 (function () {
 'use strict';
-const VERSION = '1.6.4';
+const VERSION = '1.6.5';
 
 const SB_URL  = 'https://wqizwluccqqfkedpgvve.supabase.co';
 // Paste the coin harvester's private harvest key here after installing.
@@ -168,8 +175,8 @@ const CUR_CAT = (function(){
   catch (e) { return ''; }
 })();
 // Heritage serves at most 10,000 results per query; stay under it with room to spare.
-const SLICE_CAP = 9500;
-const HERITAGE_CAP = 10000;   // what Heritage will actually serve per query
+const SLICE_CAP = 4750;
+const HERITAGE_CAP = 5000;    // Heritage serves 100 pages x 50 per query (read live 2026-12-17)
 const OVERLAP_PAGES = 2;      // extra oldest-first pages read past the halfway point
 // Seconds to wait before each page or slice change (agreed slow pace). Kept in its own key
 // so Reset does not clear it.
@@ -206,13 +213,46 @@ const sleep = ms => new Promise(function(r){
 const el = id => document.getElementById(id);
 
 function FRESH(){ return { mode:'idle', running:false, i:0, slices:[], cutoff:'', expect:0,
-  total:null, ps:PER_PAGE_DEFAULT, msg:'', errs:[], gaps:[], sbOld:null, blocked:false, prevNewest:null,
+  total:null, ps:PER_PAGE_DEFAULT, msg:'', errs:[], gaps:[], cap5k:true, sbOld:null, blocked:false, prevNewest:null,
   stats:{pages:0,seen:0,new:0,upd:0,rej:0,skip:0,err:0} }; }
 
 let st = load();
-function load(){ try { const o = Object.assign(FRESH(), JSON.parse(localStorage.getItem(LS_KEY)));
-                       if (!o.errs) o.errs = []; return upgradeSlices(o); }
+function load(){ try { const raw = JSON.parse(localStorage.getItem(LS_KEY));
+                       let o = Object.assign(FRESH(), raw);
+                       if (!o.errs) o.errs = [];
+                       o = upgradeSlices(o);
+                       if (raw && !raw.cap5k) o = upgrade5k(o);
+                       return o; }
                 catch(e){ return FRESH(); } }
+// v1.6.5: re-plan a queue built for a 10,000 cap. No Heritage requests.
+function upgrade5k(o){
+  o.cap5k = true;
+  if (!o.slices || !o.slices.length) return o;
+  const out = [], tail = [];
+  o.slices.forEach(function(s, k){
+    const done = k < o.i;
+    if (s.asc){
+      const need = Math.max(0, (s.n || 0) - HERITAGE_CAP);
+      if (done && need > (s.need || 0)) tail.push(Object.assign({}, s, { need:need, label:s.label + ' REDO' }));
+      out.push(Object.assign({}, s, { need: done ? s.need : need }));
+      return;
+    }
+    if (s.capPages || !(s.n > HERITAGE_CAP)){ out.push(s); return; }
+    const base = s.label;
+    const nw = Object.assign({}, s, { label:base + ' NEWEST', capPages:true });
+    const old = { f:s.f, n:s.n, label:base + ' OLDEST', mm:s.mm || null, asc:true, need:s.n - HERITAGE_CAP };
+    out.push(nw);
+    if (done) tail.push(old); else out.push(old);
+  });
+  // inserted passes all sit at or after o.i, so the resume point does not move
+  o.slices = out.concat(tail);
+  o.gaps = (o.gaps || []).filter(function(g){ return !/past both passes/.test(g.why || ''); });
+  o.slices.forEach(function(s){
+    if (s.capPages && s.n > 2 * HERITAGE_CAP)
+      o.gaps.push({ label:s.label.replace(/ NEWEST$/, ''), n:s.n - 2 * HERITAGE_CAP, why:'over 10,000, past both passes' });
+  });
+  return o;
+}
 // v1.6.2: a v1.6.1 queue marks over-cap slices 'X OVER CAP'. Turn each into the
 // newest-first + oldest-first pair in place (no Heritage requests) and drop its gap line.
 function upgradeSlices(o){
@@ -820,7 +860,7 @@ function overCap(f, n, label){
   const out = { slices:[ { f:f, n:n, label:label + ' NEWEST', mm:mm, capPages:true },
                          { f:f, n:n, label:label + ' OLDEST', mm:mm, asc:true, need:rest } ],
                 gaps:[] };
-  if (rest > HERITAGE_CAP) out.gaps.push({ label:label, n:rest - HERITAGE_CAP, why:'over 20,000, past both passes' });
+  if (rest > HERITAGE_CAP) out.gaps.push({ label:label, n:rest - HERITAGE_CAP, why:'over 10,000, past both passes' });
   return out;
 }
 async function splitSlice(f, n, label, depth, j){
@@ -1008,7 +1048,7 @@ function buildPanel(){
 }
 
 /* ---------- boot self-test ---------- */
-// v1.6.0 adds 22 silver-series, CAC and details checks (47 in all). v1.6.2 adds 7 (54); v1.6.3 adds 1 (55).
+// v1.6.0 adds 22 silver-series, CAC and details checks (47 in all). v1.6.2 adds 7 (54); v1.6.3 adds 1 (55); v1.6.5 adds 3 (58).
 // v1.5.0: pins the extraction behavior that the 2026-08-18 lots_coins eval
 // verified correct (322,912 rows, 99.99% year agreement, 0 bad grades).
 // If a future edit changes any of these answers, the panel says DO NOT SWEEP.
@@ -1076,14 +1116,20 @@ function coinSelfTest(tag){
   chk('sb Oldest Sales menu', findOldestSort(new DOMParser().parseFromString('<div class="sort-selector"><ul><li><a href="#">Most Recent Sales</a></li><li><a href="#">Oldest Sales</a></li></ul></div>','text/html')), '4');
   chk('sb newest ignored',    sbFromText('Sold Date: Newest', '?sb=5'), null);
   const oc = overCap({ us_coin_year:1878 }, 17034, '1878 P');
-  chk('overcap two passes',   oc.slices.length + ':' + !!oc.slices[1].asc + ':' + oc.slices[1].need, '2:true:7034');
-  chk('overcap no gap <20k',  oc.gaps.length, 0);
-  chk('overcap gap >20k',     overCap({}, 23000, 'x').gaps[0].n, 3000);
+  chk('overcap two passes',   oc.slices.length + ':' + !!oc.slices[1].asc + ':' + oc.slices[1].need, '2:true:12034');
+  chk('overcap gap >10k',     oc.gaps[0].n, 7034);
+  chk('overcap no gap <10k',  overCap({}, 8601, 'x').gaps.length, 0);
+  chk('overcap gap 23000',     overCap({}, 23000, 'x').gaps[0].n, 13000);
+  const u5 = upgrade5k({ i:2, slices:[{label:'a',n:8000,f:{}},{label:'b',n:300,f:{}},{label:'c',n:6000,f:{}},
+                                      {label:'d NEWEST',n:12000,f:{},capPages:true},{label:'d OLDEST',n:12000,f:{},asc:true,need:2000}], gaps:[] });
+  chk('5k upgrade',           u5.slices.map(function(s){ return s.label + (s.asc ? ':' + s.need : ''); }).join('|'),
+                              'a NEWEST|b|c NEWEST|c OLDEST:1000|d NEWEST|d OLDEST:7000|a OLDEST:3000');
+  chk('5k upgrade i + gap',   u5.i + ':' + u5.gaps.length + ':' + u5.gaps[0].n, '2:1:2000');
   const up = upgradeSlices({ i:3, slices:[{label:'a',n:1},{label:'b OVER CAP',n:12000,f:{}},{label:'c',n:1},{label:'d',n:1}],
                              gaps:[{label:'b',n:2000,why:'over cap, no exact split'},{label:'z',n:5,why:'other'}] });
   chk('upgrade slices',       up.slices.length + ':' + up.i + ':' + up.slices[1].label + ':' + up.gaps.length, '5:4:b NEWEST:1');
   if (fails) console.error('[' + tag + '] COIN SELF-TEST: ' + fails + ' FAILED');
-  else console.log('[' + tag + '] coin self-test ok (55 checks)');
+  else console.log('[' + tag + '] coin self-test ok (58 checks)');
   return fails;
 }
 
