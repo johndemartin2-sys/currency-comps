@@ -1567,18 +1567,12 @@ async function ccLoadCensus() {
   const fr = (document.getElementById("fFr")?.value || "").trim().toUpperCase();
   const ch = (document.getElementById("fCharter")?.value || "").trim();
 
-  // active sub-filters that should narrow the census
-  const denomRaw = (document.getElementById("fDenom")?.value || "").trim();
-  const denom = denomRaw.replace(/^\$/, "");
-  const gMin = (document.getElementById("fGradeMin")?.value || "").trim();
-  const gMax = (document.getElementById("fGradeMax")?.value || "").trim();
-  const starOnly = !!document.getElementById("fStar")?.checked;
-  const year = (document.getElementById("fYear")?.value || "").trim();
-  const hasFilters = !!(denom || gMin || gMax || starOnly || year);
+  // The census always shows the full population for the note: year, denomination and grade filters do not narrow it.
+  // The one exception is stars: the Star box, or a Friedberg number typed with a star, narrows it to star notes only.
+  const starOnly = !ch && (!!document.getElementById("fStar")?.checked || /[*\u2605]\s*$/.test(fr));
+  let match = null, _keys = [];
 
-  let match = null;
-
-  if (!hasFilters) {
+  {
     if (ch) {
       const { data } = await sb.from("census_summary").select("*").eq("census_type","national").eq("lookup_key",ch).limit(1);
       if (data && data.length) match = data[0];
@@ -1590,112 +1584,39 @@ async function ccLoadCensus() {
         const { data } = await ((_frAllA && _frBaseA) ? sb.from("census_summary").select("*").in("census_type",["large","small"]).eq("fr_base_canon",_frBaseA) : sb.from("census_summary").select("*").in("census_type",["large","small"]).eq("fr_canon",_frCA)).limit(300);
         const _fam = (data||[]);
         if (_fam.length) {
+          _keys = _fam.map(function(r){ return r.lookup_key; });
           var _distA={}, _hasRegA=false, _hasStarA=false;
-          var _aggA={census_type:_fam[0].census_type,total_population:0,regular_count:0,star_count:0,graded_count:0,top_grade:0,grade_distribution:_distA,bank_name:null,fed_signature:null,large_note_count:null,small_note_count:null,_filtered:true};
+          var _aggA={census_type:_fam[0].census_type,total_population:0,regular_count:0,star_count:0,graded_count:0,top_grade:0,grade_distribution:_distA,bank_name:null,fed_signature:null,large_note_count:null,small_note_count:null,_family:_fam.length>1};
           _fam.forEach(function(r){ _aggA.total_population+=r.total_population||0; if(r.regular_count!=null){_aggA.regular_count+=r.regular_count;_hasRegA=true;} if(r.star_count!=null){_aggA.star_count+=r.star_count;_hasStarA=true;} _aggA.graded_count+=r.graded_count||0; if((r.top_grade||0)>_aggA.top_grade)_aggA.top_grade=r.top_grade||0; var _d=r.grade_distribution||{}; for(var _k in _d){_distA[_k]=(_distA[_k]||0)+_d[_k];} });
           if(!_hasRegA)_aggA.regular_count=null; if(!_hasStarA)_aggA.star_count=null;
           match = _aggA;
         }
       } else {
         const { data } = await sb.from("census_summary").select("*").in("census_type",["large","small"]).eq("lookup_key",fr).limit(1);
-        if (data && data.length) match = data[0];
+        if (data && data.length) { match = data[0]; _keys = [data[0].lookup_key]; }
       }
     }
-  } else if (ch || fr) {
-    // live filtered aggregation against the note-level tables
-    const isNat = !!ch;
-    const table = isNat ? "national_currency_census"
-      : (fr ? null : null);
-    let ctype = isNat ? "national" : null;
-    // resolve fr -> large or small by probing census_summary
-    let noteTable = null;
-    let frFamilyKeys = null;
-    if (isNat) { noteTable = "national_currency_census"; ctype = "national"; }
-    else if (fr) {
-      const _frAllB = (function(){ var e=document.getElementById("frModeAll"); return e?e.checked:true; })();
-      const _frCB = frCanon(fr);
-      const _frBaseB = frBaseCanon(fr);
-      if ((_frAllB && _frBaseB) || _frCB) {
-        const { data: sd } = await ((_frAllB && _frBaseB) ? sb.from("census_summary").select("lookup_key,census_type").in("census_type",["large","small"]).eq("fr_base_canon",_frBaseB) : sb.from("census_summary").select("lookup_key,census_type").in("census_type",["large","small"]).eq("fr_canon",_frCB)).limit(300);
-        const _famB = (sd||[]);
-        if (_famB.length) { ctype = _famB[0].census_type; noteTable = ctype === "small" ? "small_currency_census" : "large_currency_census"; frFamilyKeys = _famB.map(function(r){return r.lookup_key;}); }
-      } else {
-        const { data: sd } = await sb.from("census_summary").select("census_type").in("census_type",["large","small"]).eq("lookup_key",fr).limit(1);
-        if (sd && sd.length) { ctype = sd[0].census_type; noteTable = ctype === "small" ? "small_currency_census" : "large_currency_census"; }
-      }
+  }
+
+  // Stars only: count the star notes one by one from the note-level census.
+  if (starOnly && match && _keys.length && (match.census_type === "large" || match.census_type === "small")) {
+    const tbl = match.census_type === "small" ? "small_currency_census" : "large_currency_census";
+    const dist = {}; let total = 0, graded = 0, top = null, lastId = 0, ok = true;
+    for (let page = 0; page < 10; page++) {
+      const { data: sd, error: se } = await sb.from(tbl).select("id,grade_numeric").in("fr_number", _keys).eq("is_star", true).gt("id", lastId).order("id", { ascending: true }).limit(1000);
+      if (se || !sd) { ok = false; break; }
+      sd.forEach(function (r) { total++; const g = r.grade_numeric; if (g != null && g !== 99) { graded++; dist[g] = (dist[g] || 0) + 1; if (top === null || g > top) top = g; } });
+      if (sd.length < 1000) break;
+      lastId = sd[sd.length - 1].id;
     }
-    if (!noteTable) return hide();
-
-    const keyCol = isNat ? "charter_number" : "fr_number";
-    const keyVal = isNat ? ch : fr;
-    const applyFilters = (qb) => {
-      if (!isNat && frFamilyKeys && frFamilyKeys.length) { qb = qb.in("fr_number", frFamilyKeys); } else { qb = qb.eq(keyCol, keyVal); }
-      if (denom) qb = qb.eq("denomination", denom);
-      if (gMin) qb = qb.gte("grade_numeric", parseInt(gMin,10));
-      if (gMax) qb = qb.lte("grade_numeric", parseInt(gMax,10));
-      if (year) {
-        const _yM = year.toUpperCase().match(/^(\d{4})[\s-]*([A-Z][A-Z0-9]*)?$/);
-        const _yAll = document.getElementById("frModeAll") ? document.getElementById("frModeAll").checked : true;
-        if (isNat) { qb = _yM && _yM[2] ? qb.ilike("series_type", _yM[1] + _yM[2] + "%") : qb.ilike("series_type", (_yM ? _yM[1] : year) + "%"); }
-        else if (_yM && _yM[2]) { qb = qb.or("series.ilike." + _yM[1] + _yM[2] + "%,series.ilike." + _yM[1] + "-" + _yM[2] + "%"); }
-        else if (_yM && _yAll) { qb = qb.ilike("series", _yM[1] + "%"); }
-        else { qb = qb.eq("series", year); }
-      }
-      if (starOnly && !isNat) qb = qb.eq("is_star", true);
-      return qb;
-    };
-
-    // total population (all rows matching filters)
-    const totRes = await applyFilters(sb.from(noteTable).select("*", { count: "exact", head: true }));
-    const total = totRes.count || 0;
-    if (!total) return hide();
-
-    // star / regular (large & small only)
-    let starCount = 0, regularCount = total;
-    if (!isNat) {
-      const sRes = await applyFilters(sb.from(noteTable).select("*", { count: "exact", head: true })).eq("is_star", true);
-      starCount = sRes.count || 0;
-      regularCount = total - starCount;
-    }
-
-    // graded rows: pull grade_numeric for matching rows excluding sentinel 99
-    const gRes = await applyFilters(sb.from(noteTable).select("grade_numeric")).neq("grade_numeric", 99).limit(100000);
-    const grades = (gRes.data || []).map(r => r.grade_numeric).filter(g => g != null);
-    const gradedCount = grades.length;
-    let topGrade = null;
-    const dist = {};
-    for (const g of grades) { if (topGrade === null || g > topGrade) topGrade = g; dist[g] = (dist[g] || 0) + 1; }
-
-    // pull constant bank/base fields from the pre-aggregated summary row
-    let base = {};
-    {
-      const bq = isNat
-        ? sb.from("census_summary").select("bank_name,large_note_count,small_note_count,fed_signature,bank_signature").eq("census_type","national").eq("lookup_key",ch).limit(1)
-        : sb.from("census_summary").select("bank_name,large_note_count,small_note_count,fed_signature,bank_signature").in("census_type",["large","small"]).eq("lookup_key",fr).limit(1);
-      const { data: bd } = await bq;
-      if (bd && bd.length) base = bd[0];
-    }
-    match = {
-      census_type: ctype,
-      total_population: total,
-      regular_count: regularCount,
-      star_count: starCount,
-      graded_count: gradedCount,
-      top_grade: topGrade,
-      grade_distribution: dist,
-      bank_name: base.bank_name || null,
-      fed_signature: base.fed_signature || null,
-      large_note_count: (base.large_note_count != null ? base.large_note_count : null),
-      small_note_count: (base.small_note_count != null ? base.small_note_count : null),
-      _filtered: true
-    };
+    if (ok) match = Object.assign({}, match, { total_population: total, graded_count: graded, top_grade: top, grade_distribution: dist, _stars: true });
   }
 
   if (!match) return showTpl();
   const labels = { large:"Large-size", small:"Small-size", national:"National" };
-  typeEl.textContent = (labels[match.census_type] || "") + (match._filtered ? " · filtered" : "");
+  typeEl.textContent = (labels[match.census_type] || "") + (match._family ? " · all variants" : "") + (match._stars ? " · stars only" : "");
   const rows = [];
-  rows.push('<div><span>Total graded</span> <b style="color:var(--text)">' + fmt(match.total_population) + '</b></div>');
+  rows.push('<div><span>' + (match._stars ? "Star notes graded" : "Total graded") + '</span> <b style="color:var(--text)">' + fmt(match.total_population) + '</b></div>');
   if (match.census_type === "national") {
     if (match.bank_name) rows.push('<div><span>Bank</span> <b style="color:var(--text)">' + match.bank_name + '</b></div>');
     if (match.large_note_count != null) rows.push('<div><span>Large / Small notes</span> <b style="color:var(--text)">' + fmt(match.large_note_count) + ' / ' + fmt(match.small_note_count) + '</b></div>');
