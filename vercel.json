@@ -8,6 +8,20 @@
       }
     },
     {
+      "src": "/[Ff][Rr][Ee][Ee]24/?",
+      "status": 302,
+      "headers": {
+        "Location": "/currency_app.html?trial=vid1&src=free24"
+      }
+    },
+    {
+      "src": "/[Ff][Rr][Ee][Ee]24/([A-Za-z0-9_-]{1,24})/?",
+      "status": 302,
+      "headers": {
+        "Location": "/currency_app.html?trial=vid1&src=$1"
+      }
+    },
+    {
       "src": "/",
       "has": [
         {
