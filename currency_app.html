@@ -1437,6 +1437,9 @@ document.querySelectorAll("th[data-col]").forEach(th => {
 //    The grade filters are left alone, so the results list still shows every grade.
 //  - Every other search: the sales the search returns, sorted by price and split into thirds.
 //    Low, Middle and High are the average of the bottom, middle and top third.
+//  - Photo of a note in a grading holder: certified sales at the holder's grade (EPQ/PPQ matched to the label);
+//    Low and High are the middle half of those sales.
+// The card uses sales from the last 24 months. With fewer than 3 of those it uses every year and says so.
 // The results list keeps its own sort (newest sale first); the price sort here is only for the card.
 function ccMedian(a) { const s = a.slice().sort((x, y) => x - y), n = s.length; return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : null; }
 function ccPct(a, p) { const s = a.slice().sort((x, y) => x - y), n = s.length; if (!n) return null; const i = (n - 1) * p, lo = Math.floor(i), hi = Math.ceil(i); return s[lo] + (s[hi] - s[lo]) * (i - lo); }
@@ -1467,6 +1470,13 @@ function ccParsePhotoGrade(text) {
   if (lo < 1 || hi > 70) return null;
   return { lo: lo, hi: hi, label: t.slice(0, 30) };
 }
+// Holder label: "PMG" + "64 EPQ" -> {lo:64, hi:64, qual:"epq", holder:true}. EPQ/PPQ on the label is matched; without it, sales without it.
+function ccParseHolderGrade(grader, grade) {
+  const g = String(grade == null ? "" : grade), m = g.match(/(\d{1,2})/); if (!grader || !m) return null;
+  const n = +m[1]; if (n < 1 || n > 70) return null;
+  return { lo: n, hi: n, qual: /\b(EPQ|PPQ)\b/i.test(g) ? "epq" : "none", holder: true, label: (String(grader) + " " + g).trim().slice(0, 30) };
+}
+const CC_EST_MONTHS = 24;
 function ccPhotoSig() { const g = id => (document.getElementById(id)?.value || "").trim(); return [g("fFr"), g("fCharter"), g("fYear"), g("fDenom"), document.getElementById("fStar")?.checked ? "1" : "0"].join("|"); }
 // The photo's grade range applies only while the search is still the one the photo filled in, and no grade was typed.
 function ccPhotoGradeNow() {
@@ -1489,39 +1499,52 @@ async function computeEstimate() {
 
   try {
     const pg = ccPhotoGradeNow();
-    let q = sb.from(TABLE).select(pg ? "price_realized,grade_numeric_search" : "price_realized");
-    q = (await applyFilters(q)).q;
-    q = q.neq("data_quality", DQ_RAW_EBAY)
-         .not("price_realized", "is", null)
-         .gt("price_realized", 0);
-    if (pg) q = q.gte("grade_numeric_search", pg.lo).lte("grade_numeric_search", pg.hi)
-                 .not("grading_company", "is", null).not("grading_company", "in", "(raw,unknown)");
-    q = q.order("sold_on", { ascending: false }).limit(2000);
-
-    const { data, error } = await q;
+    const since = new Date(); since.setMonth(since.getMonth() - CC_EST_MONTHS);
+    const sinceIso = since.toISOString().slice(0, 10);
+    const pull = async (recent) => {
+      let q = sb.from(TABLE).select(pg ? "price_realized,grade_numeric_search" : "price_realized");
+      q = (await applyFilters(q)).q;
+      q = q.neq("data_quality", DQ_RAW_EBAY)
+           .not("price_realized", "is", null)
+           .gt("price_realized", 0);
+      if (pg) {
+        q = q.gte("grade_numeric_search", pg.lo).lte("grade_numeric_search", pg.hi)
+             .not("grading_company", "is", null).not("grading_company", "in", "(raw,unknown)");
+        if (pg.qual === "epq") q = q.in("ppq_epq", ["EPQ", "PPQ"]);
+        else if (pg.qual === "none") q = q.or("ppq_epq.is.null,ppq_epq.eq.none");
+      }
+      if (recent) q = q.gte("sold_on", sinceIso);
+      const r = await q.order("sold_on", { ascending: false }).limit(2000);
+      return (r.error || !r.data) ? [] : r.data.filter(x => Number(x.price_realized) > 0);
+    };
+    let data = await pull(true), allYears = false;
+    if (data.length < 3) { const d2 = await pull(false); if (d2.length >= 3) { data = d2; allYears = true; } else if (d2.length > data.length) data = d2; }
     if (pg !== ccPhotoGradeNow()) return;                          // the search changed while this was loading
+    const span = allYears ? " Fewer than 3 sales in the last " + CC_EST_MONTHS + " months, so this uses every year." : " Sales from the last " + CC_EST_MONTHS + " months.";
 
     if (pg) {
-      const b = (error || !data) ? { n: 0 } : ccPriceBand(data, pg.lo, pg.hi);
-      if (!(b.n >= 3)) { blank((b.n || 0) + " certified sales (need 3+)", "Priced for " + pg.label + ", from the photo. Too few certified sales in that grade range to give a price range."); return; }
+      const b = ccPriceBand(data, pg.lo, pg.hi);
+      const what = "Priced for " + pg.label + ", from the photo.";
+      if (!(b.n >= 3)) { blank((b.n || 0) + " certified sales (need 3+)", what + " Too few certified sales at that grade to give a price range."); return; }
       elP.textContent = money(b.low) + " – " + money(b.high);
       elM.textContent = money(b.mid);
       elR.textContent = money(b.min) + " / " + money(b.max);
       elN.textContent = fmt(b.n) + " certified sales";
-      if (elB) elB.textContent = "Priced for " + pg.label + ", from the photo. " +
-        (b.how === "ends" ? "Low is the typical sale at the bottom grade, high at the top grade." : "Few sales at one end of the range, so this is the middle half of sales in it.") +
-        " Certified sales only: a raw note usually brings less.";
+      if (elB) elB.textContent = what + " " +
+        (b.how === "ends" ? "Low is the typical sale at the bottom grade, high at the top grade."
+          : pg.lo === pg.hi ? "Low and high are the middle half of sales at that grade."
+          : "Few sales at one end of the range, so this is the middle half of sales in it.") +
+        (pg.holder ? " Certified sales only." : " Certified sales only: a raw note usually brings less.") + span;
       return;
     }
 
-    if (error || !data || data.length < 3) { blank((data ? data.length : 0) + " priced (need 3+)"); return; }
     const t = ccPriceThirds(data.map(r => Number(r.price_realized)));
     if (!t) { blank(data.length + " priced (need 3+)"); return; }
     elP.textContent = money(t.low) + " – " + money(t.high);
     elM.textContent = money(t.mid);
     elR.textContent = money(t.min) + " / " + money(t.max);
     elN.textContent = fmt(t.n) + " sales";
-    if (elB) elB.textContent = "Average of the lowest, middle and highest third of these sales by price.";
+    if (elB) elB.textContent = "Average of the lowest, middle and highest third of these sales by price." + span;
   } catch (e) { console.warn("Estimate:", e); }
 
 }
@@ -3316,13 +3339,13 @@ async function readParts(file,side){var img=await loadImg(file),b=noteBox(img)||
     if(v.seal_shade)o.push('<div>Seal looks '+esc(v.seal_shade)+' green. Treat this as a suggestion: shade is hard to judge from a photo.</div>');
     if(v.back_width)o.push('<div>Back looks '+esc(v.back_width)+'.</div>');return o.join('')}
   function show(j,both){var d=j.id||{},box=el('ccCamBox'),g=d.grader&&d.grade?('Holder reads <b>'+esc(d.grader+' '+d.grade)+'</b>.'):d.raw_grade_estimate?('Looks about <b>'+esc(String(d.raw_grade_estimate).slice(0,30))+'</b> (estimated from the photo'+(both?'s':'')+').'):'';
-    box.style.display='';box.innerHTML='<div><b>'+esc(line(d))+'</b></div>'+(d.confidence&&d.confidence!=='high'?'<div style="color:#9aa">Not fully sure: check the search boxes.</div>':'')+(g?'<div>'+g+(window.__ccPhotoGrade?' Results show every grade; the price range is for this grade range.':' The search is not narrowed by grade.')+'</div>':'')+variety(j.variety)+
+    box.style.display='';box.innerHTML='<div><b>'+esc(line(d))+'</b></div>'+(d.confidence&&d.confidence!=='high'?'<div style="color:#9aa">Not fully sure: check the search boxes.</div>':'')+(g?'<div>'+g+(window.__ccPhotoGrade?(window.__ccPhotoGrade.holder?' Results show every grade; the price range is for this grade.':' Results show every grade; the price range is for this grade range.'):' The search is not narrowed by grade.')+'</div>':'')+variety(j.variety)+
       (both?'':'<div style="margin-top:6px"><button id="ccCamBack" class="btn btn-ghost" type="button">📷 Add the back</button> <span style="color:#9aa">Optional: checks for a mule and gives a better grade estimate.</span></div>')+
       (j.left!=null?'<div style="color:#778;margin-top:4px">'+esc(j.left)+' photo searches left today.</div>':'');
     var bb=el('ccCamBack');if(bb)bb.onclick=function(){go(true)}}
   async function go(back){if(busy)return;var btn=el('ccCam'),box=el('ccCamBox');if(back&&!front)return;
     var f=await camPick();if(!f)return;busy=true;if(!back)front=f;btn.disabled=true;btn.textContent=back?'Reading both sides…':'Reading the photo…';
-    try{var j=await read(front,back?f:null),d=j.id||{};if(!d.friedberg&&!d.charter&&!d.series&&!d.denomination&&!(j.matches||[]).length)throw new Error('Could not tell what this note is. Try again with the note filling the frame on a plain surface.');fill(j);{var pgr=(!d.grader&&typeof ccParsePhotoGrade==='function')?ccParsePhotoGrade(d.raw_grade_estimate):null;if(pgr)pgr.sig=ccPhotoSig();window.__ccPhotoGrade=pgr}show(j,!!back);if(typeof setView==='function')setView('sold');window.__ccVia='photo';if(typeof doSearch==='function')await doSearch();window.__ccVia=''}
+    try{var j=await read(front,back?f:null),d=j.id||{};if(!d.friedberg&&!d.charter&&!d.series&&!d.denomination&&!(j.matches||[]).length)throw new Error('Could not tell what this note is. Try again with the note filling the frame on a plain surface.');fill(j);{var pgr=typeof ccParsePhotoGrade!=='function'?null:(d.grader&&d.grade)?ccParseHolderGrade(d.grader,d.grade):d.grader?null:ccParsePhotoGrade(d.raw_grade_estimate);if(pgr)pgr.sig=ccPhotoSig();window.__ccPhotoGrade=pgr}show(j,!!back);if(typeof setView==='function')setView('sold');window.__ccVia='photo';if(typeof doSearch==='function')await doSearch();window.__ccVia=''}
     catch(e){box.style.display='';box.innerHTML='<div style="color:#e98">'+esc(e.message||'Could not read the photo.')+'</div>'}
     busy=false;btn.disabled=false;btn.textContent='📷 Photo search'}
   var tries=0,shown=false;
