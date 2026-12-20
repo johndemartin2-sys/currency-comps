@@ -1560,15 +1560,17 @@ async function ccLoadCensus() {
     if (body) body.innerHTML = '<div><span>Total graded</span> <b style="color:var(--text)">\u2014</b></div>'
       + '<div><span>Regular / Star</span> <b style="color:var(--text)">\u2014</b></div>'
       + '<div><span>Top graded</span> <b style="color:var(--gold)">\u2014</b></div>'
-      + '<div style="margin-top:6px"><span style="display:block;font-size:10px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin-bottom:2px">Grade breakdown</span><span style="color:var(--muted);font-size:11px">Search a Friedberg # or charter # to load census</span></div>';
+      + '<div style="margin-top:6px"><span style="display:block;font-size:10px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin-bottom:2px">Grade breakdown (top)</span><span style="color:var(--muted);font-size:11px">Search a Friedberg # or charter # to load census</span></div>';
     panel.style.display = "block";
   };
   if (MODE === "coins") return hide();
   const fr = (document.getElementById("fFr")?.value || "").trim().toUpperCase();
   const ch = (document.getElementById("fCharter")?.value || "").trim();
 
-  // The census always shows the full population and every grade count for the note: search filters do not narrow it.
-  let match = null;
+  // The census always shows the full population for the note: year, denomination and grade filters do not narrow it.
+  // The one exception is stars: the Star box, or a Friedberg number typed with a star, narrows it to star notes only.
+  const starOnly = !ch && (!!document.getElementById("fStar")?.checked || /[*\u2605]\s*$/.test(fr));
+  let match = null, _keys = [];
 
   {
     if (ch) {
@@ -1582,6 +1584,7 @@ async function ccLoadCensus() {
         const { data } = await ((_frAllA && _frBaseA) ? sb.from("census_summary").select("*").in("census_type",["large","small"]).eq("fr_base_canon",_frBaseA) : sb.from("census_summary").select("*").in("census_type",["large","small"]).eq("fr_canon",_frCA)).limit(300);
         const _fam = (data||[]);
         if (_fam.length) {
+          _keys = _fam.map(function(r){ return r.lookup_key; });
           var _distA={}, _hasRegA=false, _hasStarA=false;
           var _aggA={census_type:_fam[0].census_type,total_population:0,regular_count:0,star_count:0,graded_count:0,top_grade:0,grade_distribution:_distA,bank_name:null,fed_signature:null,large_note_count:null,small_note_count:null,_family:_fam.length>1};
           _fam.forEach(function(r){ _aggA.total_population+=r.total_population||0; if(r.regular_count!=null){_aggA.regular_count+=r.regular_count;_hasRegA=true;} if(r.star_count!=null){_aggA.star_count+=r.star_count;_hasStarA=true;} _aggA.graded_count+=r.graded_count||0; if((r.top_grade||0)>_aggA.top_grade)_aggA.top_grade=r.top_grade||0; var _d=r.grade_distribution||{}; for(var _k in _d){_distA[_k]=(_distA[_k]||0)+_d[_k];} });
@@ -1590,16 +1593,30 @@ async function ccLoadCensus() {
         }
       } else {
         const { data } = await sb.from("census_summary").select("*").in("census_type",["large","small"]).eq("lookup_key",fr).limit(1);
-        if (data && data.length) match = data[0];
+        if (data && data.length) { match = data[0]; _keys = [data[0].lookup_key]; }
       }
     }
   }
 
+  // Stars only: count the star notes one by one from the note-level census.
+  if (starOnly && match && _keys.length && (match.census_type === "large" || match.census_type === "small")) {
+    const tbl = match.census_type === "small" ? "small_currency_census" : "large_currency_census";
+    const dist = {}; let total = 0, graded = 0, top = null, lastId = 0, ok = true;
+    for (let page = 0; page < 10; page++) {
+      const { data: sd, error: se } = await sb.from(tbl).select("id,grade_numeric").in("fr_number", _keys).eq("is_star", true).gt("id", lastId).order("id", { ascending: true }).limit(1000);
+      if (se || !sd) { ok = false; break; }
+      sd.forEach(function (r) { total++; const g = r.grade_numeric; if (g != null && g !== 99) { graded++; dist[g] = (dist[g] || 0) + 1; if (top === null || g > top) top = g; } });
+      if (sd.length < 1000) break;
+      lastId = sd[sd.length - 1].id;
+    }
+    if (ok) match = Object.assign({}, match, { total_population: total, graded_count: graded, top_grade: top, grade_distribution: dist, _stars: true });
+  }
+
   if (!match) return showTpl();
   const labels = { large:"Large-size", small:"Small-size", national:"National" };
-  typeEl.textContent = (labels[match.census_type] || "") + (match._family ? " · all variants" : "");
+  typeEl.textContent = (labels[match.census_type] || "") + (match._family ? " · all variants" : "") + (match._stars ? " · stars only" : "");
   const rows = [];
-  rows.push('<div><span>Total graded</span> <b style="color:var(--text)">' + fmt(match.total_population) + '</b></div>');
+  rows.push('<div><span>' + (match._stars ? "Star notes graded" : "Total graded") + '</span> <b style="color:var(--text)">' + fmt(match.total_population) + '</b></div>');
   if (match.census_type === "national") {
     if (match.bank_name) rows.push('<div><span>Bank</span> <b style="color:var(--text)">' + match.bank_name + '</b></div>');
     if (match.large_note_count != null) rows.push('<div><span>Large / Small notes</span> <b style="color:var(--text)">' + fmt(match.large_note_count) + ' / ' + fmt(match.small_note_count) + '</b></div>');
@@ -1610,10 +1627,10 @@ async function ccLoadCensus() {
   if (match.top_grade != null) rows.push('<div><span>Top graded</span> <b style="color:var(--gold)">' + match.top_grade + '</b> <span style="color:var(--muted)">(' + fmt(match.graded_count) + ' graded)</span></div>');
   const gd = match.grade_distribution;
   if (gd && typeof gd === "object") {
-    const bands = Object.keys(gd).map(k => [parseInt(k,10), gd[k]]).filter(e => !isNaN(e[0])).sort((a,b) => b[0]-a[0]);
+    const bands = Object.keys(gd).map(k => [parseInt(k,10), gd[k]]).filter(e => !isNaN(e[0])).sort((a,b) => b[0]-a[0]).slice(0,6);
     if (bands.length) {
       const chips = bands.map(e => '<span style="display:inline-block;background:var(--surface3);border:1px solid var(--border);border-radius:10px;padding:1px 7px;margin:2px 3px 0 0;font-size:11px;color:var(--text2)"><b style="color:var(--gold)">' + e[0] + '</b> \u00d7' + fmt(e[1]) + '</span>').join("");
-      rows.push('<div style="margin-top:6px"><span style="display:block;font-size:10px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin-bottom:2px">Grade breakdown</span>' + chips + '</div>');
+      rows.push('<div style="margin-top:6px"><span style="display:block;font-size:10px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin-bottom:2px">Grade breakdown (top)</span>' + chips + '</div>');
     }
   }
   body.innerHTML = rows.join("");
