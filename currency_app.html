@@ -1679,10 +1679,21 @@ function getCcSessionId() {
 // Capture traffic source (?src=qr etc.) once per tab so every search this session carries it
 (function(){ try {
   var s = new URLSearchParams(location.search).get("src");
-  if (s) sessionStorage.setItem("cc_src", s.slice(0, 32));
+  if (s) s = s.toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 32);
+  if (s) {
+    sessionStorage.setItem("cc_src", s);
+    // also remember it for 3 days in this browser, so it survives the emailed sign-in link opening a new tab
+    try { localStorage.setItem("cc_src_last", JSON.stringify({ s: s, t: Date.now() })); } catch (e) {}
+  }
 } catch (e) { /* never let logging affect the app */ } })();
 function getCcSource() {
-  try { return sessionStorage.getItem("cc_src") || null; } catch (e) { return null; }
+  try {
+    var s = sessionStorage.getItem("cc_src");
+    if (s) return s;
+    var j = JSON.parse(localStorage.getItem("cc_src_last") || "null");
+    if (j && j.s && j.t && (Date.now() - j.t) < 3 * 24 * 3600 * 1000) return String(j.s).slice(0, 32);
+    return null;
+  } catch (e) { return null; }
 }
 function logSearch(resultCount) {
   try {
@@ -1857,7 +1868,7 @@ function logSearch(resultCount) {
         }
       }catch(e){ /* the database re-checks at activation */ }
       try{
-        var r=await sb.auth.signInWithOtp({ email: email, options: { shouldCreateUser: true, emailRedirectTo: ccTrialLinkUrl(code), data: { first_name: first, last_name: last, trial_code: code } } });
+        var r=await sb.auth.signInWithOtp({ email: email, options: { shouldCreateUser: true, emailRedirectTo: ccTrialLinkUrl(code), data: { first_name: first, last_name: last, trial_code: code, trial_src: getCcSource() } } });
         if(r && r.error){
           var em=(r.error.message||'');
           ccTrialMsg('ccTrialEmailMsg', /rate limit|too many|seconds/i.test(em) ? 'We’re sending a lot of links right now. Please wait a minute and try again.' : (em || 'Could not send the link. Please try again.'));
