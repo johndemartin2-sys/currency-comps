@@ -1477,6 +1477,7 @@ function ccParseHolderGrade(grader, grade) {
   return { lo: n, hi: n, qual: /\b(EPQ|PPQ)\b/i.test(g) ? "epq" : "none", holder: true, label: (String(grader) + " " + g).trim().slice(0, 30) };
 }
 const CC_EST_MONTHS = 24;
+const CC_PAGE = 1000, CC_EST_MAX = 10000;   // page size the server allows; most sales read for one price range
 function ccPhotoSig() { const g = id => (document.getElementById(id)?.value || "").trim(); return [g("fFr"), g("fCharter"), g("fYear"), g("fDenom"), document.getElementById("fStar")?.checked ? "1" : "0"].join("|"); }
 // The photo's grade range applies only while the search is still the one the photo filled in, and no grade was typed.
 function ccPhotoGradeNow() {
@@ -1501,6 +1502,7 @@ async function computeEstimate() {
     const pg = ccPhotoGradeNow();
     const since = new Date(); since.setMonth(since.getMonth() - CC_EST_MONTHS);
     const sinceIso = since.toISOString().slice(0, 10);
+    let estCapped = false;
     const pull = async (recent) => {
       let q = sb.from(TABLE).select(pg ? "price_realized,grade_numeric_search" : "price_realized");
       q = (await applyFilters(q)).q;
@@ -1514,8 +1516,17 @@ async function computeEstimate() {
         else if (pg.qual === "none") q = q.or("ppq_epq.is.null,ppq_epq.eq.none");
       }
       if (recent) q = q.gte("sold_on", sinceIso);
-      const r = await q.order("sold_on", { ascending: false }).limit(2000);
-      return (r.error || !r.data) ? [] : r.data.filter(x => Number(x.price_realized) > 0);
+      // The server returns at most 1,000 rows a request, so read in pages (up to CC_EST_MAX sales).
+      q = q.order("sold_on", { ascending: false }).order("id", { ascending: false });
+      const all = [];
+      for (let off = 0; off < CC_EST_MAX; off += CC_PAGE) {
+        const r = await q.range(off, off + CC_PAGE - 1);
+        if (r.error || !r.data) break;
+        for (const x of r.data) all.push(x);
+        if (r.data.length < CC_PAGE) break;
+      }
+      estCapped = all.length >= CC_EST_MAX;
+      return all.filter(x => Number(x.price_realized) > 0);
     };
     let data = await pull(true), allYears = false;
     if (data.length < 3) { const d2 = await pull(false); if (d2.length >= 3) { data = d2; allYears = true; } else if (d2.length > data.length) data = d2; }
@@ -1543,7 +1554,7 @@ async function computeEstimate() {
     elP.textContent = money(t.low) + " – " + money(t.high);
     elM.textContent = money(t.mid);
     elR.textContent = money(t.min) + " / " + money(t.max);
-    elN.textContent = fmt(t.n) + " sales";
+    elN.textContent = estCapped ? "newest " + fmt(t.n) + " sales" : fmt(t.n) + " sales";
     if (elB) elB.textContent = "Average of the lowest, middle and highest third of these sales by price." + span;
   } catch (e) { console.warn("Estimate:", e); }
 
@@ -1559,7 +1570,7 @@ async function ccLoadCensus() {
     if (typeEl) typeEl.textContent = "";
     if (body) body.innerHTML = '<div><span>Total graded</span> <b style="color:var(--text)">\u2014</b></div>'
       + '<div><span>Regular / Star</span> <b style="color:var(--text)">\u2014</b></div>'
-      + '<div><span>Top graded</span> <b style="color:var(--gold)">\u2014</b></div>'
+      + '<div><span>Top grade</span> <b style="color:var(--gold)">\u2014</b></div>'
       + '<div style="margin-top:6px"><span style="display:block;font-size:10px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin-bottom:2px">Grade breakdown (top)</span><span style="color:var(--muted);font-size:11px">Search a Friedberg # or charter # to load census</span></div>';
     panel.style.display = "block";
   };
@@ -1624,7 +1635,7 @@ async function ccLoadCensus() {
     rows.push('<div><span>Regular / Star</span> <b style="color:var(--text)">' + fmt(match.regular_count) + ' / ' + fmt(match.star_count) + '</b></div>');
     if (match.fed_signature) rows.push('<div><span>Signature</span> <b style="color:var(--text)">' + match.fed_signature + '</b></div>');
   }
-  if (match.top_grade != null) rows.push('<div><span>Top graded</span> <b style="color:var(--gold)">' + match.top_grade + '</b> <span style="color:var(--muted)">(' + fmt(match.graded_count) + ' graded)</span></div>');
+  if (match.top_grade != null) rows.push('<div><span>Top grade</span> <b style="color:var(--gold)">' + match.top_grade + '</b> <span style="color:var(--muted)">\u00b7 ' + fmt(match.graded_count) + ' graded in all</span></div>');
   const gd = match.grade_distribution;
   if (gd && typeof gd === "object") {
     const bands = Object.keys(gd).map(k => [parseInt(k,10), gd[k]]).filter(e => !isNaN(e[0])).sort((a,b) => b[0]-a[0]).slice(0,6);
@@ -3363,9 +3374,13 @@ async function readParts(file,side){var img=await loadImg(file),b=noteBox(img)||
     box.classList.add('on');box.innerHTML='<span class="cct-lbl">Types</span>'+list.map(function(t){return '<span class="chip'+(t.name===act?' active':'')+'" data-type="'+h(t.name)+'">'+h(t.name)+(typeCache.exact&&t.n?'<b>'+Number(t.n).toLocaleString()+'</b>':'')+'</span>'}).join('')}
   async function loadTypes(){if(coins()||typeof sb==='undefined'||!sb||typeof applyFilters!=='function')return;if(typeof activeSeries!=='undefined'&&activeSeries){drawTypes();return}
     var my=++typeSeq,sg=sig();
-    try{var q=sb.from(TABLE).select('series_canonical');q=(await applyFilters(q)).q;var r=await q.order('sold_on',{ascending:false,nullsFirst:false}).limit(2000);if(my!==typeSeq||r.error||!r.data)return;
-      var m={};r.data.forEach(function(x){if(x.series_canonical)m[x.series_canonical]=(m[x.series_canonical]||0)+1});
-      typeCache={sig:sg,list:Object.keys(m).map(function(k){return {name:k,n:m[k]}}).sort(function(a,b){return b.n-a.n}),exact:r.data.length<2000};drawTypes()}catch(e){}}
+    try{var q=sb.from(TABLE).select('series_canonical');q=(await applyFilters(q)).q;q=q.order('sold_on',{ascending:false,nullsFirst:false}).order('id',{ascending:false});
+      /* the server returns at most 1,000 rows a request: read in pages so the counts are totals, up to 10,000 sales */
+      var m={},got=0,full=false,PG=1000,MAX=10000;
+      for(var off=0;off<MAX;off+=PG){var r=await q.range(off,off+PG-1);if(my!==typeSeq)return;if(r.error||!r.data){if(!off)return;full=true;break}
+        r.data.forEach(function(x){if(x.series_canonical)m[x.series_canonical]=(m[x.series_canonical]||0)+1});got+=r.data.length;
+        if(r.data.length<PG)break;if(off+PG>=MAX)full=true}
+      typeCache={sig:sg,list:Object.keys(m).map(function(k){return {name:k,n:m[k]}}).sort(function(a,b){return b.n-a.n}),exact:!full};drawTypes()}catch(e){}}
   function pickType(name){try{activeSeries=(activeSeries===name)?'':name}catch(e){return}if(typeof renderChips==='function')renderChips();drawTypes();if(typeof doSearch==='function')doSearch()}
   function sortPick(){var v=String(el('cccSort').value).split(':');try{sortCol=v[0];sortAsc=v[1]==='1'}catch(e){return}
     [].slice.call(document.querySelectorAll('th')).forEach(function(t){t.classList.remove('sorted','asc');if(t.getAttribute('data-col')===v[0]){t.classList.add('sorted');if(v[1]==='1')t.classList.add('asc')}});
