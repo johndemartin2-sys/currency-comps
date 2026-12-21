@@ -3341,7 +3341,11 @@ async function readParts(file,side){var img=await loadImg(file),b=noteBox(img)||
     set('fYear',String(d.series||'').replace(/^series\s*/i,'').replace(/\s+/g,''));
     var den=el('fDenom'),want=String(d.denomination||'').replace(/\s+/g,'').replace(/,/g,'');if(den&&want){var o=[].slice.call(den.options).find(function(x){return x.value===want||x.text===want});if(o)den.value=o.value||o.text}
     var st=el('fStar');if(st)st.checked=d.star===true;
-    var all=el('frModeAll');if(all)all.checked=true}
+    var all=el('frModeAll');if(all)all.checked=true;
+    window.__ccTypeSet=false;var ty=chipFor(d.type);if(ty&&typeof activeSeries!=='undefined'){activeSeries=ty;window.__ccTypeSet=true;if(typeof renderChips==='function')renderChips()}}
+  /* the type read from the photo, as the search's own type name; blank when the photo does not say */
+  function chipFor(t){t=String(t||'');var T=[[/federal reserve bank/i,'Federal Reserve Bank Note'],[/federal reserve|^frn\b|fed res/i,'Federal Reserve Note'],[/legal tender|united states note/i,'Legal Tender Note'],[/silver cert/i,'Silver Certificate'],[/gold cert/i,'Gold Certificate'],[/national gold/i,'National Gold Bank Note'],[/national bank|national currency/i,'National Bank Note'],[/demand/i,'Demand Note'],[/treasury|coin note/i,'Treasury Note'],[/world war|wwii|emergency|hawaii|north africa/i,'World War II Emergency Note'],[/military payment/i,'Military Payment Certificate']];
+    for(var i=0;i<T.length;i++)if(T[i][0].test(t))return T[i][1];return ''}
   function line(d){return [d.denomination,d.series&&('Series '+d.series),d.type,d.district&&('District '+d.district),d.star?'Star':'',d.friedberg&&('Fr. '+String(d.friedberg).replace(/^fr\.?\s*/i,'')),d.charter&&('Charter '+d.charter)].filter(Boolean).join(' · ')||'Could not tell what this note is.'}
   function variety(v){if(!v||!v.both_sides)return '';var o=[];
     if(v.same_note===false)o.push('<div style="color:#e98">The back photo does not look like the back of this note. Check it.</div>');
@@ -3349,7 +3353,7 @@ async function readParts(file,side){var img=await loadImg(file),b=noteBox(img)||
     if(v.seal_shade)o.push('<div>Seal looks '+esc(v.seal_shade)+' green. Treat this as a suggestion: shade is hard to judge from a photo.</div>');
     if(v.back_width)o.push('<div>Back looks '+esc(v.back_width)+'.</div>');return o.join('')}
   function show(j,both){var d=j.id||{},box=el('ccCamBox'),g=d.grader&&d.grade?('Holder reads <b>'+esc(d.grader+' '+d.grade)+'</b>.'):d.raw_grade_estimate?('Looks about <b>'+esc(String(d.raw_grade_estimate).slice(0,30))+'</b> (estimated from the photo'+(both?'s':'')+').'):'';
-    box.style.display='';box.innerHTML='<div><b>'+esc(line(d))+'</b></div>'+(d.confidence&&d.confidence!=='high'?'<div style="color:#9aa">Not fully sure: check the search boxes.</div>':'')+(g?'<div>'+g+(window.__ccPhotoGrade?(window.__ccPhotoGrade.holder?' Results show every grade; the price range is for this grade.':' Results show every grade; the price range is for this grade range.'):' The search is not narrowed by grade.')+'</div>':'')+variety(j.variety)+
+    box.style.display='';box.innerHTML='<div><b>'+esc(line(d))+'</b></div>'+(d.confidence&&d.confidence!=='high'?'<div style="color:#9aa">Not fully sure: check the search boxes.</div>':'')+(!window.__ccTypeSet&&!d.friedberg&&!d.charter?'<div style="color:#e98"><b>Note type not clear from the photo.</b> Tap a note type above so results are not mixed.</div>':'')+(g?'<div>'+g+(window.__ccPhotoGrade?(window.__ccPhotoGrade.holder?' Results show every grade; the price range is for this grade.':' Results show every grade; the price range is for this grade range.'):' The search is not narrowed by grade.')+'</div>':'')+variety(j.variety)+
       (both?'':'<div style="margin-top:6px"><button id="ccCamBack" class="btn btn-ghost" type="button">📷 Add the back</button> <span style="color:#9aa">Optional: checks for a mule and gives a better grade estimate.</span></div>')+
       (j.left!=null?'<div style="color:#778;margin-top:4px">'+esc(j.left)+' photo searches left today.</div>':'');
     var bb=el('ccCamBack');if(bb)bb.onclick=function(){go(true)}}
