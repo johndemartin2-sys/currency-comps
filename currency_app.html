@@ -219,6 +219,10 @@ td a:hover { text-decoration: underline; }
 #ccZeroBanner b { display: block; font-size: 19px; margin-bottom: 6px; color: var(--gold); }
 #ccZeroBanner button { display: block; width: 100%; margin-top: 10px; padding: 13px 14px; font-size: 16px; font-weight: 700; border-radius: 8px; border: 0; background: var(--gold); color: #0b0b0f; cursor: pointer; text-align: left; font-family: inherit; }
 #ccZeroBanner button.ccz-ghost { background: transparent; color: var(--gold); border: 1px solid var(--gold); }
+/* notice: the State filter was left out because the Fr. number is not a National */
+#ccStateNote { display: none; margin: 12px 16px; padding: 12px 14px; border: 1px solid var(--gold); border-radius: 10px; background: rgba(201,168,76,.10); color: var(--text); font-size: 14px; line-height: 1.45; }
+#ccStateNote b { display: block; font-size: 15px; margin-bottom: 3px; color: var(--gold); }
+#ccStateNote button { margin-top: 8px; padding: 9px 12px; font-size: 14px; font-weight: 700; border-radius: 8px; border: 1px solid var(--gold); background: transparent; color: var(--gold); cursor: pointer; font-family: inherit; }
 
 /* ── PAGINATION ── */
 .pager {
@@ -588,6 +592,7 @@ td a:hover { text-decoration: underline; }
 <div id="liveResults" style="display:none;margin-top:8px"></div>
 <div id="rawEbayNote" style="display:none;font-size:12px;color:var(--text2);margin:6px 2px;line-height:1.4">Rows marked <b>raw</b> are eBay sales with no grading company. The grade shown is the seller's own description, so it is subjective, and these sales are not counted in the price figures above.</div>
 <div id="ccZeroBanner" role="alert"></div>
+<div id="ccStateNote" role="status"></div>
 <div id="ccCardsBar"><label for="cccSort">Sort</label><select id="cccSort"><option value="sold_on:0">Newest sale first</option><option value="sold_on:1">Oldest sale first</option><option value="price_realized:0">Price: high to low</option><option value="price_realized:1">Price: low to high</option></select><label id="cccPhotoLbl"><input type="checkbox" id="cccPhotos"> Photos</label></div>
 <div id="ccTypes"></div>
 <div id="ccCards"></div>
@@ -848,6 +853,7 @@ function filterByFr(fr){
 }
 
 async function runQuery() {
+  window.__ccStateOff = false;
   document.getElementById("tbody").innerHTML =
     '<tr class="loading-row"><td colspan="11">Searching…</td></tr>';
 
@@ -857,8 +863,24 @@ async function runQuery() {
     q = q.order(sortCol, { ascending: sortAsc, nullsFirst: false });
     q = q.range(page * PER, (page + 1) * PER - 1);
 
-    const { data, count, error } = await q;
+    let { data, count, error } = await q;
     if (error) throw error;
+
+    // A State is only filed on notes tied to a bank. When the Fr. number typed is
+    // not a National and the State filter leaves nothing, search again without the
+    // State and say so (John, 2026-12-21: new users were losing real sales this way).
+    if (!(data || []).length && !(count || 0) && ccStateCanDrop()) {
+      window.__ccStateOff = true;
+      try {
+        let q2 = sb.from(TABLE).select("*", { count: "estimated" });
+        q2 = (await applyFilters(q2)).q;
+        q2 = q2.order(sortCol, { ascending: sortAsc, nullsFirst: false });
+        q2 = q2.range(page * PER, (page + 1) * PER - 1);
+        const r2 = await q2;
+        if (!r2.error && (r2.data || []).length) { data = r2.data; count = r2.count; }
+        else window.__ccStateOff = false;
+      } catch (e2) { window.__ccStateOff = false; }
+    }
 
     rows = data || [];
     totalMatching = count || 0;
@@ -1029,6 +1051,18 @@ function frBaseCanon(s) {
   var m = t.match(/^(\d+)/);
   return m ? m[1] : null;
 }
+// Fr. numbers whose notes carry a State: large size Nationals, 1929 Nationals, National Gold Bank Notes.
+const CC_STATE_FR_RANGES = [[380, 707], [1800, 1804], [1136, 1166]];
+// True when a State is set, no charter is typed, and the Fr. box holds a number outside those ranges.
+function ccStateCanDrop() {
+  if (MODE === "coins") return false;
+  const g = function (id) { const el = document.getElementById(id); return el ? String(el.value || "").trim() : ""; };
+  if (!g("fState") || g("fCharter")) return false;
+  const b = frBaseCanon(g("fFr"));
+  const n = b ? parseInt(b, 10) : NaN;
+  if (!(n > 0)) return false;
+  return !CC_STATE_FR_RANGES.some(function (r) { return n >= r[0] && n <= r[1]; });
+}
 async function applyFilters(q) {
   if (MODE === "coins") return applyCoinFilters(q);
   q = q.in("data_quality", DQ_FILTER);
@@ -1125,7 +1159,7 @@ async function applyFilters(q) {
   if (activeSeries) q = q.eq("series_canonical", activeSeries);
 
   const st = v("fState").toUpperCase();
-  if (st) q = q.eq("state_code", st);
+  if (st && !(window.__ccStateOff && ccStateCanDrop())) q = q.eq("state_code", st);
 
   const ch = v("fCharter");
   if (ch) q = q.eq("charter_number", ch);
@@ -1355,6 +1389,20 @@ function renderCoinTable() {
 // ── RENDER TABLE ──
 function renderTable() {
   { const _zb = document.getElementById("ccZeroBanner"); if (_zb) { _zb.style.display = "none"; _zb.innerHTML = ""; } }
+  { const _sn = document.getElementById("ccStateNote");
+    if (_sn) {
+      if (window.__ccStateOff && rows.length && ccStateCanDrop()) {
+        const _se = document.getElementById("fState");
+        const _sName = (_se && _se.selectedIndex >= 0 && _se.options[_se.selectedIndex].text) || (_se ? _se.value : "");
+        _sn.innerHTML = '<b>State left out of this search</b>Fr. ' + esc(frCanon(document.getElementById("fFr").value) || "") +
+          ' is not a National Bank Note, so its sales carry no state. These results ignore \u201c' + esc(_sName) + '\u201d.' +
+          '<br><button type="button" id="ccStateClear">Clear the State filter</button>';
+        _sn.style.display = "block";
+        const _sc = document.getElementById("ccStateClear");
+        if (_sc) _sc.addEventListener("click", function () { if (_se) _se.value = ""; doSearch(); });
+      } else { _sn.style.display = "none"; _sn.innerHTML = ""; }
+    }
+  }
   { const _rn = document.getElementById("rawEbayNote"); if (_rn) _rn.style.display = rows.some(r => r.data_quality === DQ_RAW_EBAY) ? "block" : "none"; }
   if (MODE === "coins") return renderCoinTable();
   if (!rows.length) {
@@ -1724,6 +1772,7 @@ function logSearch(resultCount) {
       charter: g("fCharter"),
       series: activeSeries,
       star_only: !!document.getElementById("fStar")?.checked,
+      state_ignored: !!window.__ccStateOff,
       via: window.__ccVia || ""
     };
     window.__ccVia = "";
