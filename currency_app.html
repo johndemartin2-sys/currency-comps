@@ -2527,7 +2527,7 @@ function liveDenomInTitle(title, denom){
   if (/[¢]|cent/i.test(d)){ const n = d.replace(/[^0-9]/g,''); return new RegExp('(?<![0-9])' + n + '\\s*(?:¢|cents?)\\b','i').test(title); }
   const n = d.replace(/[^0-9]/g,''); if (!n) return true;
   const words = LIVE_DENOM_WORDS[n];
-  const re = new RegExp('(?:\\$\\s*' + n + '(?![0-9.])' + (words ? '|\\b' + words + '[\\s\\-]*dollars?\\b' : '') + ')','i');
+  const re = new RegExp('(?:\\$\\s*' + n + '(?:\\.00)?(?![0-9]|[.,][0-9])|(?<![0-9$.,])' + n + '[\\s\\-]*dollars?\\b' + (words ? '|\\b' + words + '[\\s\\-]*dollars?\\b' : '') + ')','i');
   return re.test(title);
 }
 function liveYearInTitle(title, year){
