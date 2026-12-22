@@ -2538,7 +2538,7 @@ function liveSigMatch(title, sigs){
   if (!sigs || sigs.length < 2) return false;
   return sigs.every(n => new RegExp('\\b' + n.replace(/[^A-Za-z]/g,'') + '\\b','i').test(title));
 }
-const LIVE_JUNK_RE = /\b(reproduction|repro|replica|copy|copies|fake|fantasy|novelty|souvenir card|bep proof|proof print|commemorative|coin set|poster|postcard|sticker|magnet|gold foil|24k|silver foil|clad|tribute|play money)\b/i;
+const LIVE_JUNK_RE = /\b(reproduction|repro|replica|copy|copies|fake|fantasy|novelty|souvenir card|bep proof|intaglio|proof print|commemorative|coin set|poster|postcard|sticker|magnet|gold foil|24k|silver foil|clad|tribute|play money)\b/i;
 const LIVE_DETAILS_RE = /\b(details?|apparent|net\b|problem[s]?|repair(?:ed|s)?|tear[s]?|stain(?:ed|s|ing)?|tape[d]?|ink|rust|pinhole[s]?|writing|annotation|trimmed|washed|pressed|restor(?:ed|ation)|discolor\w*|split)\b/i;
 const LIVE_SLAB_RE = /\b(PMG|PCGS|NGC|CGA|CGC|SEGS|ANACS|LEGACY)\b/i;
 
