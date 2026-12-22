@@ -18,7 +18,7 @@ Return ONLY a JSON object, no other text, with these keys (null when not visible
  "star": true or false,
  "serial": "full serial number as printed",
  "grader": "PMG, PCGS Banknote, CGA or null if raw",
- "grade": "grade as on the holder label, e.g. 64 EPQ; null if the note is raw",
+ "grade": "grade as on the holder label INCLUDING the EPQ or PPQ designation when shown, e.g. 64 EPQ or 65 PPQ. PMG prints EPQ and PCGS prints PPQ; the letters are small and may sit beside, under or after the number or grade words such as Gem Uncirculated or Gem New, so look for them before answering; never add them if they are not on the label; null if the note is raw",
  "raw_grade_estimate": "ONLY when the note is raw (not in a graded holder): your estimated grade range from what is visible, written as a short range such as VF 20-30 or AU 50-55; null if it is in a holder or the photo is too poor to judge",
  "cert": "holder certification number",
  "charter": "national bank charter number if a National",
