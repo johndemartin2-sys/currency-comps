@@ -1505,6 +1505,8 @@ document.querySelectorAll("th[data-col]").forEach(th => {
 //    Low, Middle and High are the average of the bottom, middle and top third.
 //  - Photo of a note in a grading holder: certified sales at the holder's grade (EPQ/PPQ matched to the label);
 //    Low and High are the middle half of those sales.
+//    With fewer than 3 matches the photo price widens (John, 2026-12-22): a raw note takes neighbouring
+//    grades, one step each side at a time; a holder read without EPQ/PPQ counts EPQ and PPQ sales too.
 // The card uses sales from the last 24 months. With fewer than 3 of those it uses every year and says so.
 // The results list keeps its own sort (newest sale first); the price sort here is only for the card.
 function ccMedian(a) { const s = a.slice().sort((x, y) => x - y), n = s.length; return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : null; }
@@ -1526,6 +1528,14 @@ function ccPriceBand(rows, lo, hi) {
   if (out.low > out.high) { const t = out.low; out.low = out.high; out.high = t; }
   out.mid = Math.min(Math.max(out.mid, out.low), out.high);
   return out;
+}
+const CC_GRADES = [1,2,3,4,6,8,10,12,15,20,25,30,35,40,45,50,53,55,58,60,61,62,63,64,65,66,67,68,69,70];
+const CC_WIDEN_MAX = 4;   // most grade steps added to each side of a raw note's range
+// The range `steps` notches wider on the grade scale.
+function ccWiden(lo, hi, steps) {
+  let i = CC_GRADES.findIndex(g => g >= lo), j = CC_GRADES.length - 1;
+  while (j > 0 && CC_GRADES[j] > hi) j--;
+  return { lo: CC_GRADES[Math.max(0, i - steps)], hi: CC_GRADES[Math.min(CC_GRADES.length - 1, j + steps)] };
 }
 // "VF 20-30" -> {lo:20, hi:30}; "VF 25" -> {lo:25, hi:25}; anything without a usable number -> null.
 function ccParsePhotoGrade(text) {
@@ -1569,7 +1579,8 @@ async function computeEstimate() {
     const since = new Date(); since.setMonth(since.getMonth() - CC_EST_MONTHS);
     const sinceIso = since.toISOString().slice(0, 10);
     let estCapped = false;
-    const pull = async (recent) => {
+    const pull = async (recent, want = pg) => {
+      const pg = want;
       let q = sb.from(TABLE).select(pg ? "price_realized,grade_numeric_search" : "price_realized");
       q = (await applyFilters(q)).q;
       q = q.neq("data_quality", DQ_RAW_EBAY)
@@ -1594,21 +1605,45 @@ async function computeEstimate() {
       estCapped = all.length >= CC_EST_MAX;
       return all.filter(x => Number(x.price_realized) > 0);
     };
-    let data = await pull(true), allYears = false;
-    if (data.length < 3) { const d2 = await pull(false); if (d2.length >= 3) { data = d2; allYears = true; } else if (d2.length > data.length) data = d2; }
+    // Last 24 months first, then every year.
+    const gather = async (want) => {
+      let data = await pull(true, want), allYears = false;
+      if (data.length < 3) { const d2 = await pull(false, want); if (d2.length >= 3) { data = d2; allYears = true; } else if (d2.length > data.length) data = d2; }
+      return { data, allYears };
+    };
+    let want = pg, got = await gather(want), widened = "";
+    if (pg && got.data.length < 3) {
+      if (pg.holder) {
+        if (pg.qual === "none") {
+          want = { ...pg, qual: null }; got = await gather(want);
+          widened = " No 3 sales without EPQ/PPQ, so EPQ and PPQ sales are included; a note without it usually brings less.";
+        }
+      } else {
+        for (let step = 1; step <= CC_WIDEN_MAX && got.data.length < 3; step++) {
+          want = { ...pg, ...ccWiden(pg.lo, pg.hi, step) }; got = await gather(want);
+        }
+        widened = " No 3 sales at that grade, so this uses grades " + want.lo + " to " + want.hi + ".";
+      }
+    }
     if (pg !== ccPhotoGradeNow()) return;                          // the search changed while this was loading
+    const data = got.data, allYears = got.allYears;
     const span = allYears ? " Fewer than 3 sales in the last " + CC_EST_MONTHS + " months, so this uses every year." : " Sales from the last " + CC_EST_MONTHS + " months.";
 
     if (pg) {
-      const b = ccPriceBand(data, pg.lo, pg.hi);
+      const b = ccPriceBand(data, want.lo, want.hi);
       const what = "Priced for " + pg.label + ", from the photo.";
-      if (!(b.n >= 3)) { blank((b.n || 0) + " certified sales (need 3+)", what + " Too few certified sales at that grade to give a price range."); return; }
+      if (!(b.n >= 3)) { blank((b.n || 0) + " certified sales (need 3+)", what + " Too few certified sales at or near that grade to give a price range."); return; }
+      if (widened && !pg.holder) {     // a widened range is priced by its middle half, not by its two ends
+        const prices = data.map(r => Number(r.price_realized));
+        b.low = ccPct(prices, 0.25); b.high = ccPct(prices, 0.75); b.mid = ccMedian(prices); b.how = "middle half";
+      }
       elP.textContent = money(b.low) + " – " + money(b.high);
       elM.textContent = money(b.mid);
       elR.textContent = money(b.min) + " / " + money(b.max);
       elN.textContent = fmt(b.n) + " certified sales";
-      if (elB) elB.textContent = what + " " +
-        (b.how === "ends" ? "Low is the typical sale at the bottom grade, high at the top grade."
+      if (elB) elB.textContent = what + widened + " " +
+        (widened ? "Low and high are the middle half of these sales."
+          : b.how === "ends" ? "Low is the typical sale at the bottom grade, high at the top grade."
           : pg.lo === pg.hi ? "Low and high are the middle half of sales at that grade."
           : "Few sales at one end of the range, so this is the middle half of sales in it.") +
         (pg.holder ? " Certified sales only." : " Certified sales only: a raw note usually brings less.") + span;
