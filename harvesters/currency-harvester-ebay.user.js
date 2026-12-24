@@ -1,13 +1,21 @@
 // ==UserScript==
-// @name         Currency Comp Harvester — eBay v2.0.4
+// @name         Currency Comp Harvester — eBay v2.0.5
 // @namespace    jdmstrategy.currency-comps
-// @version      2.0.4
+// @version      2.0.5
 // @description  Terapeak-driven eBay sold-lot harvester for Currency Comps -> ingest_ebay_lot via ingest-proxy. Category x keyword x date-window query grid over Terapeak's 3-year sold history, title/item-specifics classifier (TPG / raw / reject), true sale prices (accepted Best Offers included). Shares its series/Friedberg parser byte-for-byte with the other harvesters.
 // @match        https://www.ebay.com/sh/research*
 // @run-at       document-idle
 // @grant        GM_xmlhttpRequest
 // @connect      wqizwluccqqfkedpgvve.supabase.co
 // ==/UserScript==
+// v2.0.5 (2026-12-20): YEAR READ AS GRADE. Titles that put the year straight
+//   after the service name ("PMG 1896 $1 ... VG 8") stored grade_raw "PMG 18"
+//   and fell to the raw tier; 208 live rows were corrected the same day.
+//   Years, dollar amounts, serial / cert / lot / catalog numbers and ordinals
+//   are now stripped before a grade is read; the grade must stand alone and be
+//   a real grade (1-70 scale steps); one-digit grades (VG 8), "Grade 25" and
+//   number-first forms ("25 Very Fine", "40 EF") are read. grade_raw is built
+//   from the service name plus the words that state the grade.
 // v2.0.4 (2026-08-27): + dgsm / lgsm (green-seal mules) and sp (specimen)
 //   suffixes, found in 400+ existing SB/GC rows during the DB suffix audit
 //   (443K Fr rows, 0 truncations, 0.2% unlisted suffixes).
@@ -62,7 +70,7 @@
 //   offset, stats) - survives reloads; Resume continues at the same query.
 (function () {
 'use strict';
-const VERSION = '2.0.4';
+const VERSION = '2.0.5';
 // ===================== CONFIG =====================
 const SUPABASE_REF = 'wqizwluccqqfkedpgvve';
 const HARVEST_KEY = 'PASTE_HARVEST_KEY_HERE';   // hk_... - never commit a real key
@@ -290,20 +298,64 @@ function parseGradingCompany(t) {
   if (/\bLegacy\b/i.test(t)) return 'unknown';
   return null;
 }
-// TPG numeric grade: the number that follows the service name or a grade word
-function parseTpgGrade(t) {
-  let m = t.match(/\b(?:PMG|PCGS(?:\s+(?:Banknote|Currency))?|NGC|CGA|Legacy)\b[^0-9]{0,40}?\b(\d{1,2})(?:\s?(?:PPQ|EPQ))?\b/i);
-  if (m) { const n = parseInt(m[1], 10); if (n >= 1 && n <= 70) return n; }
-  m = t.match(/\b(?:Gem|Choice|Superb|Very|Extremely|About|Crisp)?\s*(?:Uncirculated|Unc|New|CU|AU|XF|EF|VF|Fine|VG|Good)\s?[- ]?(\d{2})\b/i);
-  if (m) { const n = parseInt(m[1], 10); if (n >= 1 && n <= 70) return n; }
+// v2.0.5: numbers in a title that are never a grade - years ("PMG 1896" was
+// being read as "PMG 18"), dollar amounts, serial / cert / lot / catalog numbers.
+function scrubForGrade(t) {
+  return String(t || '')
+    .replace(/\b(?:Fr|Friedberg|Charter|Ty|Type)\.?\s*[-#]?\s*\d{1,5}[A-Za-z]{0,2}\b/gi, ' ')
+    .replace(/\$\s*\d[\d,]*(?:\.\d+)?/g, ' ')
+    .replace(/\b\d+(?:\.\d+)?\s*(?:c|cents?|dollars?)\b/gi, ' ')
+    .replace(/\b(?:1[6-9]\d{2}|20\d{2})(?:-\d{2})?(?:-?[A-H])?\b/g, ' ')
+    .replace(/\b\d{5,}-\d{3}\b/g, ' ')
+    .replace(/\b[A-L]?\d{6,}[A-L*★]?/g, ' ')
+    .replace(/#(?:\d+|\s\d{3,})|\b(?:Lot|No|Cert)\.?\s*#?\s*\d+/gi, ' ')
+    .replace(/\bT-?\d{1,3}\b/gi, ' ')
+    .replace(/\b\d+(?:st|nd|rd|th)\b/gi, ' ')
+    .replace(/\s+/g, ' ');
+}
+const GRADE_OK = new Set([1,2,3,4,6,8,10,12,15,20,25,30,35,40,45,50,53,55,58,60,61,62,63,64,65,66,67,68,69,70]);
+const TPG_CO = '(?:PMG|PCGS(?:\\s+(?:Banknote|Currency))?|NGC|CGA|Legacy)';
+const GRADE_ADJ = '(?:(?:Superb\\s+)?Gem|Choice|Very|Extremely|About|Crisp)';
+const GRADE_TAIL = '(?:\\s?(?:PPQ|EPQ))?(?:\\s?[★*])?';
+const TPG_P1 = new RegExp('\\b(' + TPG_CO + ')\\b([^0-9]{0,40}?)(\\d{1,2})(?!\\d)(' + GRADE_TAIL + ')', 'i');
+const TPG_P2 = new RegExp('\\bGraded?\\s*(\\d{1,2})(?!\\d)(' + GRADE_TAIL + ')', 'i');
+const TPG_P3 = new RegExp('\\b(?:' + GRADE_ADJ + '\\s+)*(?:Uncirculated|Unc|New|CU|AU|XF|EF|VF|Fine|VG|Good|F|G)\\s?-?\\s?(\\d{1,2})(?!\\d)' + GRADE_TAIL, 'i');
+const TPG_P4 = new RegExp('(?:^|[^0-9])((\\d{1,2})\\s?(?:PPQ\\b|EPQ\\b|(?:' + GRADE_ADJ + '\\s+)*(?:Uncirculated|Unc|CU|AU|XF|EF|VF|Fine|VG|Good)\\b|' + GRADE_ADJ + '\\b))', 'i');
+const TPG_CLEAN_GAP = new RegExp('^(?:\\s|[-:]|' + GRADE_ADJ + '|Uncirculated|Unc|New|CU|AU|XF|EF|VF|Fine|VG|Good|Banknote|Currency|Grading|Graded?|Net|Apparent|Ch|F|G)*$', 'i');
+const TPG_P5 = new RegExp('(?:^|[^0-9])(?:PPQ|EPQ)?\\s?(\\d{1,2})\\s*(?:PPQ|EPQ)?\\s*' + TPG_CO + '\\b', 'i');
+// Returns { n, text } - the grade and the words that state it - or null.
+// Order: service name directly followed by the grade; "Grade 25"; grade word
+// then number; number then grade word; last, the first number after the name.
+function tpgGradeHit(t) {
+  const s = scrubForGrade(String(t || '').replace(/\b(PMG|PCGS|NGC|CGA)\s*#\s*(\d{1,2})(?!\d)/gi, '$1 $2'));
+  const p1 = s.match(TPG_P1);
+  if (p1 && +p1[3] >= 1 && +p1[3] <= 70 && TPG_CLEAN_GAP.test(p1[2])) return { n: +p1[3], text: p1[0] };
+  let m = s.match(TPG_P2);
+  if (m && GRADE_OK.has(+m[1])) return { n: +m[1], text: m[1] + m[2], bare: true };
+  m = s.match(TPG_P3);
+  if (m && GRADE_OK.has(+m[1]) && (+m[1] >= 10 || /\b(?:G|Good|VG)\s?-?\s?\d/i.test(m[0]))) return { n: +m[1], text: m[0], bare: true };
+  m = s.match(TPG_P4);
+  if (m && GRADE_OK.has(+m[2])) return { n: +m[2], text: m[1], bare: true };
+  m = s.match(TPG_P5);                                   // "PPQ 65 PCGS", "66 EPQ PMG"
+  if (m && GRADE_OK.has(+m[1])) return { n: +m[1], text: m[1], bare: true };
+  if (p1 && +p1[3] >= 10 && GRADE_OK.has(+p1[3])) return { n: +p1[3], text: p1[3] + p1[4], bare: true };
+  if (new RegExp('\\b' + TPG_CO + '\\b', 'i').test(s)) {   // service named and one number left: that is the grade
+    const nums = s.match(/(?<![A-Za-z0-9])\d{1,2}(?![A-Za-z0-9])/g) || [];
+    if (nums.length === 1 && +nums[0] >= 10 && GRADE_OK.has(+nums[0])) return { n: +nums[0], text: nums[0], bare: true };
+  }
   return null;
 }
+// TPG numeric grade: the number that follows the service name or a grade word
+function parseTpgGrade(t) { const h = tpgGradeHit(t); return h ? h.n : null; }
 const GRADE_WORD_RE = /\b(Superb Gem|Gem|Choice|Crisp|Uncirculated|Unc\b|CU\b|AU\b|About Uncirculated|XF\b|EF\b|Extremely Fine|VF\b|Very Fine|Fine\b|VG\b|Very Good|Good\b|Fair\b|Poor\b|Circulated|Lightly Circulated|Nice)\b/i;
 function parseGradeRaw(t) {
   const co = parseGradingCompany(t);
   if (co) {
-    const m = t.match(/\b(?:PMG|PCGS(?:\s+(?:Banknote|Currency))?|NGC|CGA|Legacy)\b[^,]{0,60}?\d{1,2}(?:\s?(?:PPQ|EPQ))?(?:\s?[★*])?/i);
-    if (m) return m[0].replace(/\s+/g, ' ').trim().slice(0, 80);
+    const h = tpgGradeHit(t);
+    if (h) {
+      const name = (String(t).match(new RegExp('\\b' + TPG_CO + '\\b', 'i')) || [''])[0];
+      return ((h.bare ? name + ' ' : '') + h.text).replace(/\s+/g, ' ').trim().slice(0, 80);
+    }
   }
   const g = t.match(GRADE_WORD_RE);
   return g ? g[0] : null;
@@ -676,6 +728,34 @@ function ebSelfTest(tag){
      ['federal_reserve_note', '2008-GW', 1934, 'C', 35, 'PMG', 'EPQ', 'G94862553C', '10', 'tpg'], 'payload tpg');
   const pn = buildPayload(mk('$20 1929 T2 National MOUNT VERNON New York NY "Mega Rare" PMG 30', 295, '2026-08-26'), '3419', {tier:'tpg', reason:'PMG 30'}, {keyword:'PMG', window:'w'});
   eq([pn.p_type_class, pn.p_state_code, pn.p_series_year, pn.p_friedberg_number], ['national_bank_note', 'NY', 1929, null], 'payload national');
+  // v2.0.5: a year after the service name is not a grade
+  const g5 = function(title, n, raw){ eq([parseTpgGrade(title), parseGradeRaw(title)], [n, raw], 'grade: ' + title.slice(0, 40)); };
+  g5('PMG 1896 $1 Silver Certificate Fr#224 Tillman Morgan VG 8', 8, 'PMG VG 8');
+  g5('PMG 1902 Boonville Indiana #FR 631 $10 25 Very Fine EPQ Plain Back CH #1061', 25, 'PMG 25 Very Fine');
+  g5('PMG 1934 $5 Silver Certificate Star Note Grade 25 Circulated 2199638-021', 25, 'PMG 25');
+  g5('PMG 1902 $5 NB EASTON PENNSYLVANIA 40 EF', 40, 'PMG 40 EF');
+  g5('PMG 2013 $5 FRN San Francisco Radar Serial Number 67 EPQ Banknote', 67, 'PMG 67 EPQ');
+  g5('PMG 1928-A Silver Certificate $1 Funny Back Woods Mellon 58 Choice About Unc', 58, 'PMG 58 Choice About Unc');
+  g5('PCGS 1928-G $2 Legal EA Block XF-40 PPQ Serial E22817220A', 40, 'PCGS XF-40 PPQ');
+  g5('PMG 2015 COIN & CURRENCY $1 2013 FEDERAL RESERVE NOTE BILL GEM UNCIRCULATED #2', null, 'GEM');
+  g5('DATE BACK! PCGS 1902 LARGE $5 1ST NATIONAL BANK, STILLWATER, MN', null, null);
+  g5('PMG 1914 $5 FRBN Cleveland (4-D) VF-35 EPQ FR#859A White / Mellon', 35, 'PMG VF-35 EPQ');
+  g5('PCGS 1864 $50 T-66 T66 Confederate CSA Note, VF 30, Nice Margins!', 30, 'PCGS VF 30');
+  g5('PCGS $5 1934D Silver Certificate Wide I Choice UNC 64 PPQ Banknote', 64, 'PCGS Choice UNC 64 PPQ');
+  g5('2013 *Star* $2 Federal Reserve Note- San Francisco-PMG#66 EPQ Gem CU Rare', 66, 'PMG 66 EPQ');
+  g5('1914 Large Size Notes $5 Federal Reserve Note PMG 36 CH VF PMG (B325)', 36, 'PMG 36');
+  g5('PMG $1 1896 Silver Certificate Fr#224 15 Choice Fine', 15, 'PMG 15 Choice Fine');
+  g5('GEM 1914 PPQ 65 PCGS $5 Dollar BILL NOTE 855A TYPE A White Mellon HORSEBLANKET', 65, 'PCGS 65');
+  g5('PMG $2 1995 FEDERAL RESERVE NOTE ATLANTA Fr#1936-F (F* Block)Withrow Rubin FW 66', 66, 'PMG 66');
+  g5('PCGS $1 1977 Federal Reserve Note Type 1 Inverted Overprint Error', null, null);
+  g5('PCGS BANKNOTE $1 1957 Silver Certificate 65 PPQ', 65, 'PCGS BANKNOTE 65 PPQ');
+  g5('PMG $1 1935A Hawaii - WW 2 Emergency issue FR 2300 CC Block', null, null);
+  g5('(4) Silver Certificates Crisp New PCGS $2 1953 Star $1 1928A , Total (4) Pieces', null, 'Crisp');
+  g5('PMG $5 1914 FRN Cleveland Fr#859c 25 Very Fine', 25, 'PMG 25 Very Fine');
+  g5('PMG $5 1896 Silver Certificate Fr#268 Tillman | Morgan S/N15616884 por D Grade25', 25, 'PMG 25');
+  g5('1923 $1 Silver Certificate Fr. 238 Woods White PMG 25 VF Horse Blanket Note', 25, 'PMG 25');
+  g5('1957-B $1 Silver Certificate PMG Superb Gem Unc 67 EPQ Fr#1621', 67, 'PMG Superb Gem Unc 67 EPQ');
+  g5('1896 $1 Silver Certificate Fr.224 | PCGS Very Fine 20', 20, 'PCGS Very Fine 20');
   if (fails) console.error('[' + tag + '] EB SELF-TEST: ' + fails + ' FAILED'); else console.log('[' + tag + '] eb self-test ok');
   return fails;
 }
