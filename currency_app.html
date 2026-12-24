@@ -3369,8 +3369,8 @@ async function readParts(file,side){var img=await loadImg(file),b=noteBox(img)||
     w.innerHTML='<button type="button" class="btn btn-ghost">Report an issue</button>';box.appendChild(w);
     w.firstChild.onclick=function(){var sent=shots,read=lastRead;
       w.innerHTML='<div style="margin-bottom:4px">What was wrong?</div>'+ISSUES.map(function(t){return '<label style="display:inline-block;margin:0 12px 6px 0"><input type="checkbox" value="'+esc(t)+'"> '+esc(t)+'</label>'}).join('')+
-        '<input type="text" maxlength="300" placeholder="What is the note really? (optional)" style="display:block;width:100%;max-width:420px;margin:2px 0 6px">'+
-        '<div style="color:#9aa;margin-bottom:6px">Your photos of this note are sent with the report.</div><button type="button" class="btn btn-ghost">Send</button> <span></span>';
+        '<input type="text" maxlength="300" placeholder="What is the note really? (optional)" style="display:block;width:100%;max-width:420px;margin:2px 0 6px;padding:8px 10px;background:#1c1c26;color:#eee;border:1px solid #2a2a33;border-radius:8px">'+
+        '<div style="color:#9aa;margin-bottom:6px">Your photos of this note are sent with the report.</div><button type="button" class="btn btn-go">Send</button> <span></span>';
       var send=w.querySelector('button'),msg=w.querySelector('span');
       send.onclick=async function(){var picked=[].slice.call(w.querySelectorAll('input[type=checkbox]:checked')).map(function(x){return x.value}),note=w.querySelector('input[type=text]').value.trim();
         if(!picked.length&&!note){msg.textContent='Pick at least one.';return}
@@ -3414,7 +3414,7 @@ async function readParts(file,side){var img=await loadImg(file),b=noteBox(img)||
   async function go(back){if(busy)return;var btn=el('ccCam'),box=el('ccCamBox');if(back&&!front)return;
     var f=await camPick();if(!f)return;busy=true;if(!back)front=f;shots=back?{front:front,back:f}:{front:f};lastRead=null;btn.disabled=true;btn.textContent=back?'Reading both sides…':'Reading the photo…';
     try{var j=await read(front,back?f:null),d=j.id||{};lastRead=d;if(!d.friedberg&&!d.charter&&!d.series&&!d.denomination&&!(j.matches||[]).length)throw new Error('Could not tell what this note is. Try again with the note filling the frame on a plain surface.');fill(j);{var pgr=typeof ccParsePhotoGrade!=='function'?null:(d.grader&&d.grade)?ccParseHolderGrade(d.grader,d.grade):d.grader?null:ccParsePhotoGrade(d.raw_grade_estimate);if(pgr)pgr.sig=ccPhotoSig();window.__ccPhotoGrade=pgr}show(j,!!back);if(typeof setView==='function')setView('sold');window.__ccVia='photo';if(typeof doSearch==='function')await doSearch();window.__ccVia=''}
-    catch(e){box.style.display='';box.innerHTML='<div style="color:#e98">'+esc(e.message||'Could not read the photo.')+'</div>';if(!/today's|sign in|not on for|too large/i.test(e.message||''))issueUI(box)}
+    catch(e){box.style.display='';box.innerHTML='<div style="color:#e98">'+esc(e.message||'Could not read the photo.')+'</div>';if(!/today's|sign in|not on for|not set up|too large/i.test(e.message||''))issueUI(box)}
     busy=false;btn.disabled=false;btn.textContent='📷 Photo search'}
   var tries=0,shown=false;
   async function check(){if(shown)return;var btn=el('ccCam');if(!btn)return;
