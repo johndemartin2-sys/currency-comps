@@ -3362,7 +3362,26 @@ async function readParts(file,side){var img=await loadImg(file),b=noteBox(img)||
 
   function el(id){return document.getElementById(id)}
   function esc(x){return String(x==null?'':x).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
-  var front=null,busy=false;
+  var front=null,busy=false,shots={},lastRead=null;
+  /* Report an issue: what was wrong, plus the photos, only when the tester sends it. */
+  var ISSUES=['Friedberg number','Series','Denomination or type','District or bank','Grade','Star','EPQ / PPQ','Could not read it','Something else'];
+  function issueUI(box){var w=document.createElement('div');w.style.marginTop='8px';
+    w.innerHTML='<button type="button" class="btn btn-ghost">Report an issue</button>';box.appendChild(w);
+    w.firstChild.onclick=function(){var sent=shots,read=lastRead;
+      w.innerHTML='<div style="margin-bottom:4px">What was wrong?</div>'+ISSUES.map(function(t){return '<label style="display:inline-block;margin:0 12px 6px 0"><input type="checkbox" value="'+esc(t)+'"> '+esc(t)+'</label>'}).join('')+
+        '<input type="text" maxlength="300" placeholder="What is the note really? (optional)" style="display:block;width:100%;max-width:420px;margin:2px 0 6px;padding:8px 10px;background:#1c1c26;color:#eee;border:1px solid #2a2a33;border-radius:8px">'+
+        '<div style="color:#9aa;margin-bottom:6px">Your photos of this note are sent with the report.</div><button type="button" class="btn btn-go">Send</button> <span></span>';
+      var send=w.querySelector('button'),msg=w.querySelector('span');
+      send.onclick=async function(){var picked=[].slice.call(w.querySelectorAll('input[type=checkbox]:checked')).map(function(x){return x.value}),note=w.querySelector('input[type=text]').value.trim();
+        if(!picked.length&&!note){msg.textContent='Pick at least one.';return}
+        send.disabled=true;msg.textContent='Sending…';
+        try{var ses=await sb.auth.getSession(),uid=ses.data.session.user.id,stamp=Date.now(),paths=[],lost=0;
+          for(var side in sent){try{var img=await loadImg(sent[side]),blob=await cutJpeg(img,0,0,img.naturalWidth,img.naturalHeight,2000,900000),path=uid+'/'+stamp+'-'+side+'.jpg';
+            URL.revokeObjectURL(img.src);var up=await sb.storage.from('camera-issues').upload(path,blob,{contentType:'image/jpeg'});if(up.error)throw up.error;paths.push(path)}catch(e){lost++}}
+          var ins=await sb.from('vault_log').insert({user_id:uid,event:'camera_issue',detail:{wrong:picked,note:note||null,photos:paths,photos_failed:lost,read:read}});
+          if(ins.error)throw ins.error;
+          w.innerHTML='<div style="color:#9aa">'+(lost?'Report sent, but a photo did not upload.':'Thanks, your report was sent.')+'</div>'}
+        catch(e){send.disabled=false;msg.textContent='Could not send. Try again.'}}}}
   async function read(frontFile,backFile){var ses=await sb.auth.getSession(),tok=ses.data.session&&ses.data.session.access_token;if(!tok)throw new Error('Sign in again to use photo search.');
     var parts=await readParts(frontFile,'front');if(backFile)parts=parts.concat(await readParts(backFile,'back'));var images=[];
     for(var i=0;i<parts.length;i++)images.push({side:parts[i].side,part:parts[i].part,data:await blobB64(parts[i].blob)});
@@ -3391,11 +3410,11 @@ async function readParts(file,side){var img=await loadImg(file),b=noteBox(img)||
     box.style.display='';box.innerHTML='<div><b>'+esc(line(d))+'</b></div>'+(d.confidence&&d.confidence!=='high'?'<div style="color:#9aa">Not fully sure: check the search boxes.</div>':'')+(!window.__ccTypeSet&&!d.friedberg&&!d.charter?'<div style="color:#e98"><b>Note type not clear from the photo.</b> Tap a note type above so results are not mixed.</div>':'')+(g?'<div>'+g+(window.__ccPhotoGrade?(window.__ccPhotoGrade.holder?' Results show every grade; the price range is for this grade.':' Results show every grade; the price range is for this grade range.'):' The search is not narrowed by grade.')+'</div>':'')+variety(j.variety)+
       (both?'':'<div style="margin-top:6px"><button id="ccCamBack" class="btn btn-ghost" type="button">📷 Add the back</button> <span style="color:#9aa">Optional: checks for a mule and gives a better grade estimate.</span></div>')+
       (j.left!=null?'<div style="color:#778;margin-top:4px">'+esc(j.left)+' photo searches left today.</div>':'');
-    var bb=el('ccCamBack');if(bb)bb.onclick=function(){go(true)}}
+    var bb=el('ccCamBack');if(bb)bb.onclick=function(){go(true)};issueUI(box)}
   async function go(back){if(busy)return;var btn=el('ccCam'),box=el('ccCamBox');if(back&&!front)return;
-    var f=await camPick();if(!f)return;busy=true;if(!back)front=f;btn.disabled=true;btn.textContent=back?'Reading both sides…':'Reading the photo…';
-    try{var j=await read(front,back?f:null),d=j.id||{};if(!d.friedberg&&!d.charter&&!d.series&&!d.denomination&&!(j.matches||[]).length)throw new Error('Could not tell what this note is. Try again with the note filling the frame on a plain surface.');fill(j);{var pgr=typeof ccParsePhotoGrade!=='function'?null:(d.grader&&d.grade)?ccParseHolderGrade(d.grader,d.grade):d.grader?null:ccParsePhotoGrade(d.raw_grade_estimate);if(pgr)pgr.sig=ccPhotoSig();window.__ccPhotoGrade=pgr}show(j,!!back);if(typeof setView==='function')setView('sold');window.__ccVia='photo';if(typeof doSearch==='function')await doSearch();window.__ccVia=''}
-    catch(e){box.style.display='';box.innerHTML='<div style="color:#e98">'+esc(e.message||'Could not read the photo.')+'</div>'}
+    var f=await camPick();if(!f)return;busy=true;if(!back)front=f;shots=back?{front:front,back:f}:{front:f};lastRead=null;btn.disabled=true;btn.textContent=back?'Reading both sides…':'Reading the photo…';
+    try{var j=await read(front,back?f:null),d=j.id||{};lastRead=d;if(!d.friedberg&&!d.charter&&!d.series&&!d.denomination&&!(j.matches||[]).length)throw new Error('Could not tell what this note is. Try again with the note filling the frame on a plain surface.');fill(j);{var pgr=typeof ccParsePhotoGrade!=='function'?null:(d.grader&&d.grade)?ccParseHolderGrade(d.grader,d.grade):d.grader?null:ccParsePhotoGrade(d.raw_grade_estimate);if(pgr)pgr.sig=ccPhotoSig();window.__ccPhotoGrade=pgr}show(j,!!back);if(typeof setView==='function')setView('sold');window.__ccVia='photo';if(typeof doSearch==='function')await doSearch();window.__ccVia=''}
+    catch(e){box.style.display='';box.innerHTML='<div style="color:#e98">'+esc(e.message||'Could not read the photo.')+'</div>';if(!/today's|sign in|not on for|not set up|too large/i.test(e.message||''))issueUI(box)}
     busy=false;btn.disabled=false;btn.textContent='📷 Photo search'}
   var tries=0,shown=false;
   async function check(){if(shown)return;var btn=el('ccCam');if(!btn)return;
