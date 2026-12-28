@@ -1792,6 +1792,8 @@ function getCcSessionId() {
 (function(){ try {
   var s = new URLSearchParams(location.search).get("src");
   if (s) s = s.toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 32);
+  // The plain free-trial addresses (home page button) never replace a tag the person already arrived with.
+  if ((s === "free24" || s === "free1") && getCcSource()) s = null;
   if (s) {
     sessionStorage.setItem("cc_src", s);
     // also remember it for 3 days in this browser, so it survives the emailed sign-in link opening a new tab
