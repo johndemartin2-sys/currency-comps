@@ -3253,6 +3253,15 @@ natInstallBankField();
       if (!client || !client.auth || client.auth.__arWrapped) return true;
       var orig = client.auth.signUp.bind(client.auth);
       client.auth.signUp = async function(){
+        // Save where this person came from (?src= tag) on the new account.
+        try {
+          var src = typeof getCcSource === 'function' ? getCcSource() : null;
+          var cred = arguments[0];
+          if (src && cred) {
+            cred.options = cred.options || {};
+            cred.options.data = Object.assign({ signup_src: src }, cred.options.data || {});
+          }
+        } catch (e) { /* tracking must never block a sign-up */ }
         var res = await orig.apply(null, arguments);
         if (isAlreadyRegistered(res)){ applyAlreadyRegisteredUX(); }
         return res;

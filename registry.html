@@ -144,7 +144,7 @@ async function doAuth(){
     if(!em)throw new Error('Enter your email.');
     if(m==='reset'){var r1=await sb.auth.resetPasswordForEmail(em,{redirectTo:location.origin+location.pathname});if(r1.error)throw r1.error;err.className='ok';err.textContent='Check your email for a reset link.';return}
     if(!pw)throw new Error('Enter your password.');
-    if(m==='up'){var r2=await sb.auth.signUp({email:em,password:pw,options:{emailRedirectTo:location.origin+location.pathname}});if(r2.error)throw r2.error;
+    if(m==='up'){var r2=await sb.auth.signUp({email:em,password:pw,options:{emailRedirectTo:location.origin+location.pathname,data:{signup_src:(new URLSearchParams(location.search).get('src')||'').toLowerCase().replace(/[^a-z0-9_-]/g,'').slice(0,32)||null}}});if(r2.error)throw r2.error;
       vlog('sign_up');if(!r2.data.session){err.className='ok';err.textContent='Check your email to confirm your account, then sign in.';return}}
     else{var r3=await sb.auth.signInWithPassword({email:em,password:pw});if(r3.error)throw r3.error;vlog('sign_in')}
     await boot();
