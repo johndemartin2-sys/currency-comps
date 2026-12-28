@@ -99,6 +99,13 @@ section{padding:72px 0}
 .plan ul li{display:flex;gap:10px;padding:7px 0;color:var(--text2);font-size:14.5px}
 .plan ul li::before{content:"\2713";color:var(--gold);font-weight:700}
 .plan .btn{width:100%}
+.vid-grid{display:grid;grid-template-columns:repeat(2,minmax(0,300px));gap:28px;justify-content:center}
+.vid-grid figure{text-align:center}
+.vid-grid iframe{width:100%;aspect-ratio:9/16;border:1px solid var(--border);border-radius:14px;background:var(--surface);display:block}
+.vid-grid figcaption{color:var(--text2);font-size:14.5px;margin-top:10px}
+.vid-more{text-align:center;margin-top:28px;font-size:14px}
+.vid-more a{color:var(--gold);font-weight:600}
+@media(max-width:640px){.vid-grid{grid-template-columns:minmax(0,300px)}}
 .final{text-align:center;background:linear-gradient(180deg,var(--surface),var(--bg));border-top:1px solid var(--border)}
 .final h2{font-family:var(--font-display);font-weight:700;font-size:clamp(26px,3.4vw,38px);margin-bottom:16px}
 .final p{color:var(--text2);font-size:17px;max-width:520px;margin:0 auto 30px}
@@ -120,6 +127,7 @@ footer{border-top:1px solid var(--border);padding:34px 0;color:var(--muted);font
 <header class="hdr">
   <div class="brand">Currency Comps <span>v3.1</span></div>
   <nav class="nav">
+    <a href="#watch">How it works</a>
     <a href="#features">Features</a>
     <a href="#whatsnew">What's New</a>
     <a href="#pricing">Pricing</a> <a id="navSubscriptions" class="btn btn-ghost" href="https://billing.stripe.com/p/login/00wdR2eJaeJG76g3jHgYU00" target="_blank" rel="noopener">Manage subscriptions</a>
@@ -147,6 +155,23 @@ footer{border-top:1px solid var(--border);padding:34px 0;color:var(--muted);font
         <div><b>325,000+</b><span>sales added or refreshed in the latest update</span></div>
       </div>
       <div class="sources">Aggregated from the major U.S. currency auction houses and eBay sold listings</div>
+    </div>
+  </section>
+
+  <section id="watch">
+    <div class="wrap">
+      <div class="sec-head"><h2>How it works</h2><p>See Currency Comps price a note, then take the short tour.</p></div>
+      <div class="vid-grid">
+        <figure>
+          <iframe src="https://www.youtube-nocookie.com/embed/sOmpz0m3LN0?rel=0&amp;playsinline=1" title="What's your note really worth?" loading="lazy" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>
+          <figcaption>What&rsquo;s your note really worth?</figcaption>
+        </figure>
+        <figure>
+          <iframe src="https://www.youtube-nocookie.com/embed/hEl6-MZZB2I?rel=0&amp;playsinline=1" title="Currency Comps overview" loading="lazy" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>
+          <figcaption>Overview in under a minute</figcaption>
+        </figure>
+      </div>
+      <p class="vid-more"><a href="https://www.youtube.com/@CurrencyComps/playlists" target="_blank" rel="noopener">More tutorials on YouTube &rarr;</a></p>
     </div>
   </section>
 
