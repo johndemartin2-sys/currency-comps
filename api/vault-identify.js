@@ -1,7 +1,7 @@
 // api/vault-identify.js
 // My Currency Vault camera search: reads a photo of a note, returns what it is,
 // the matching catalog rows and the registry sets it fits.
-// Signed-in users with the vault_camera entitlement only; 50 searches a day each.
+// Signed-in users with the vault_camera entitlement, plus paid and trial members from the comps app; 50 searches a day each.
 const { createClient } = require("@supabase/supabase-js");
 
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
@@ -81,7 +81,16 @@ module.exports = async (req, res) => {
 
     const { data: ent } = await supabase.from("user_entitlements").select("id")
       .eq("user_id", uid).eq("product", "vault_camera").eq("status", "active").limit(1);
-    if (!ent || !ent.length) return json(res, 403, { error: "Camera search is not on for this account yet." });
+    // Photo search beta: paid and trial members may use it from the comps app.
+    let allowed = !!(ent && ent.length);
+    if (!allowed && String((req.body && req.body.context) || "").startsWith("comps")) {
+      const asUser = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, {
+        global: { headers: { Authorization: "Bearer " + token } },
+      });
+      const { data: paid } = await asUser.rpc("is_paid_member");
+      allowed = paid === true;
+    }
+    if (!allowed) return json(res, 403, { error: "Camera search is not on for this account yet." });
 
     const start = new Date(); start.setUTCHours(0, 0, 0, 0);
     const { count } = await supabase.from("vault_log").select("id", { count: "exact", head: true })

@@ -554,7 +554,7 @@ td a:hover { text-decoration: underline; }
     </span>
   </div>
   <div id="ccQuickBar">
-    <div class="ccq-main"><button type="button" id="ccqCam" class="ccq-btn" style="display:none">📷 Photo</button><button type="button" id="ccqGo" class="ccq-btn ccq-go">Search</button></div>
+    <div class="ccq-main"><button type="button" id="ccqCam" class="ccq-btn" style="display:none">📷 Photo (Beta)</button><button type="button" id="ccqGo" class="ccq-btn ccq-go">Search</button></div>
     <div class="ccq-sub"><button type="button" id="ccqMore" class="ccq-link">More filters ▾</button><button type="button" id="ccqClear" class="ccq-link">Clear</button><button type="button" id="ccqClassic" class="ccq-link ccq-dim">Classic layout</button></div>
   </div>
   <div class="chips-flow"><div class="chips-row" id="catChips"></div><div class="chips-more"><select id="catMore" onchange="handleCatMore(this.value)"><option value="">More categories…</option></select></div></div>
@@ -565,7 +565,7 @@ td a:hover { text-decoration: underline; }
   <button id="tabSold" class="btn btn-go" onclick="setView('sold')">Sold Comps</button>
   <button id="tabLive" class="btn btn-ghost" onclick="setView('live')">Live Listings</button>
   <button class="btn btn-clear" onclick="clearFilters()">Clear</button>
-  <button id="ccCam" class="btn btn-ghost" style="display:none">📷 Photo search</button>
+  <button id="ccCam" class="btn btn-ghost" style="display:none">📷 Photo search (Beta)</button>
 </div>
 <div id="ccCamBox" style="display:none;margin:8px 0 4px;padding:10px 12px;border:1px solid #2a2a33;border-radius:8px;background:#14141a;font-size:13.5px;line-height:1.45"></div>
 
@@ -3345,7 +3345,7 @@ natInstallBankField();
 
 <script>
 /* Photo search: photograph a note, fill the search from what is read, run the search.
-   Shown only to accounts with camera access. Front photo first; the back is optional. */
+   Beta: shown to paid and trial members, and accounts with camera access. Front photo first; the back is optional. */
 (function(){
 function blobB64(b){return new Promise(function(res){var r=new FileReader();r.onload=function(){res(String(r.result).split(',')[1])};r.readAsDataURL(b)})}
 function camPick(){return new Promise(function(res){[].slice.call(document.querySelectorAll('input.campick')).forEach(function(x){x.remove()});
@@ -3418,7 +3418,8 @@ async function readParts(file,side){var img=await loadImg(file),b=noteBox(img)||
     if(v.seal_shade)o.push('<div>Seal looks '+esc(v.seal_shade)+' green. Treat this as a suggestion: shade is hard to judge from a photo.</div>');
     if(v.back_width)o.push('<div>Back looks '+esc(v.back_width)+'.</div>');return o.join('')}
   function show(j,both){var d=j.id||{},box=el('ccCamBox'),g=d.grader&&d.grade?('Holder reads <b>'+esc(d.grader+' '+d.grade)+'</b>.'):d.raw_grade_estimate?('Looks about <b>'+esc(String(d.raw_grade_estimate).slice(0,30))+'</b> (estimated from the photo'+(both?'s':'')+').'):'';
-    box.style.display='';box.innerHTML='<div><b>'+esc(line(d))+'</b></div>'+(d.confidence&&d.confidence!=='high'?'<div style="color:#9aa">Not fully sure: check the search boxes.</div>':'')+(!window.__ccTypeSet&&!d.friedberg&&!d.charter?'<div style="color:#e98"><b>Note type not clear from the photo.</b> Tap a note type above so results are not mixed.</div>':'')+(g?'<div>'+g+(window.__ccPhotoGrade?(window.__ccPhotoGrade.holder?' Results show every grade; the price range is for this grade.':' Results show every grade; the price range is for this grade range.'):' The search is not narrowed by grade.')+'</div>':'')+variety(j.variety)+
+    var beta='<div style="color:#9aa">Beta: the read and grade are estimates from your photo. Check them against the note.</div>';
+    box.style.display='';box.innerHTML='<div><b>'+esc(line(d))+'</b></div>'+beta+(d.confidence&&d.confidence!=='high'?'<div style="color:#9aa">Not fully sure: check the search boxes.</div>':'')+(!window.__ccTypeSet&&!d.friedberg&&!d.charter?'<div style="color:#e98"><b>Note type not clear from the photo.</b> Tap a note type above so results are not mixed.</div>':'')+(g?'<div>'+g+(window.__ccPhotoGrade?(window.__ccPhotoGrade.holder?' Results show every grade; the price range is for this grade.':' Results show every grade; the price range is for this grade range.'):' The search is not narrowed by grade.')+'</div>':'')+variety(j.variety)+
       (both?'':'<div style="margin-top:6px"><button id="ccCamBack" class="btn btn-ghost" type="button">📷 Add the back</button> <span style="color:#9aa">Optional: checks for a mule and gives a better grade estimate.</span></div>')+
       (j.left!=null?'<div style="color:#778;margin-top:4px">'+esc(j.left)+' photo searches left today.</div>':'');
     var bb=el('ccCamBack');if(bb)bb.onclick=function(){go(true)};issueUI(box)}
@@ -3426,10 +3427,11 @@ async function readParts(file,side){var img=await loadImg(file),b=noteBox(img)||
     var f=await camPick();if(!f)return;busy=true;if(!back)front=f;shots=back?{front:front,back:f}:{front:f};lastRead=null;btn.disabled=true;btn.textContent=back?'Reading both sides…':'Reading the photo…';
     try{var j=await read(front,back?f:null),d=j.id||{};lastRead=d;if(!d.friedberg&&!d.charter&&!d.series&&!d.denomination&&!(j.matches||[]).length)throw new Error('Could not tell what this note is. Try again with the note filling the frame on a plain surface.');fill(j);{var pgr=typeof ccParsePhotoGrade!=='function'?null:(d.grader&&d.grade)?ccParseHolderGrade(d.grader,d.grade):d.grader?null:ccParsePhotoGrade(d.raw_grade_estimate);if(pgr)pgr.sig=ccPhotoSig();window.__ccPhotoGrade=pgr}show(j,!!back);if(typeof setView==='function')setView('sold');window.__ccVia='photo';if(typeof doSearch==='function')await doSearch();window.__ccVia=''}
     catch(e){box.style.display='';box.innerHTML='<div style="color:#e98">'+esc(e.message||'Could not read the photo.')+'</div>';if(!/today's|sign in|not on for|not set up|too large/i.test(e.message||''))issueUI(box)}
-    busy=false;btn.disabled=false;btn.textContent='📷 Photo search'}
+    busy=false;btn.disabled=false;btn.textContent='📷 Photo search (Beta)'}
   var tries=0,shown=false;
   async function check(){if(shown)return;var btn=el('ccCam');if(!btn)return;
     try{if(typeof sb!=='undefined'&&sb&&sb.auth){var ses=await sb.auth.getSession();if(ses.data&&ses.data.session){var r=await sb.rpc('has_entitlement',{p_product:'vault_camera'});
+      if(r.data!==true&&!r.error)r=await sb.rpc('is_paid_member');
       if(r.data===true){shown=true;btn.style.display=(typeof MODE!=='undefined'&&MODE==='coins')?'none':'';btn.onclick=function(){go(false)};return}if(!r.error)return}}}catch(e){}
     if(++tries<40)setTimeout(check,1500)}
   var _sm=window.setMode;if(typeof _sm==='function')window.setMode=function(m){var r=_sm.apply(this,arguments);var b=el('ccCam'),x=el('ccCamBox');if(b&&shown)b.style.display=m==='coins'?'none':'';if(x&&m==='coins')x.style.display='none';return r};
@@ -3456,7 +3458,7 @@ async function readParts(file,side){var img=await loadImg(file),b=noteBox(img)||
       if(x.type==='checkbox'){if(x.id==='frModeAll'?!x.checked:x.checked)n++}else if(x.tagName==='SELECT'){if(x.selectedIndex>0)n++}else if(String(x.value||'').trim())n++});
     var txt=(open?'Fewer filters ▴':'More filters ▾')+(n&&!open?' ('+n+' set)':'');if(b.textContent!==txt)b.textContent=txt}
   function syncCam(){var src=el('ccCam'),dst=el('ccqCam');if(!src||!dst)return;var show=src.style.display!=='none'&&!!src.onclick;dst.style.display=show?'':'none';dst.disabled=src.disabled;
-    var t=/Reading/.test(src.textContent)?'Reading…':'📷 Photo';if(dst.textContent!==t)dst.textContent=t}
+    var t=/Reading/.test(src.textContent)?'Reading…':'📷 Photo (Beta)';if(dst.textContent!==t)dst.textContent=t}
   /* results as cards: built from the same rows the table uses, every time the table is drawn */
   function h(x){return String(x==null?'':x).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
   var SRC={heritage_auctions:'HA',stacks_bowers:'SB',lyn_knight:'LK',greatcollections:'GC',ebay:'eBay'};
