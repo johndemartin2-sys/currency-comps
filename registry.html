@@ -463,10 +463,28 @@ function varietyLines(v){if(!v||!v.both_sides)return '';var sz=function(x){retur
   return '<div style="margin-top:8px">'+o.join('')+'</div>'}
 function rawEst(d){return (!d.grade&&!d.grader&&d.raw_grade_estimate)?String(d.raw_grade_estimate).trim().slice(0,30):''}
 function idLine(d){return [d.denomination,d.series&&('Series '+d.series),d.type,d.district&&('District '+d.district),d.star?'Star':'',d.friedberg&&('Fr. '+d.friedberg),d.grader&&[d.grader,d.grade].filter(Boolean).join(' ')].filter(Boolean).join(' · ')||'Could not tell what this note is.'}
+/* Report an issue: what was wrong, plus the photos, only when the tester sends it. */
+var ISSUES=['Catalog number','Series','Denomination or type','District or bank','Grade','Star','Mule or variety','Photo crop','Could not read it','Something else'];
+function issueUI(box,shots,read){if(!box)return;var w=document.createElement('div');w.style.marginTop='8px';
+  w.innerHTML='<button type="button" class="btn sec">Report an issue</button>';box.appendChild(w);
+  w.firstChild.onclick=function(){
+    w.innerHTML='<div class="m" style="margin-bottom:4px">What was wrong?</div>'+ISSUES.map(function(t){return '<label style="display:inline-block;margin:0 12px 6px 0"><input type="checkbox" value="'+esc(t)+'"> '+esc(t)+'</label>'}).join('')+
+      '<input class="in" type="text" maxlength="300" placeholder="What is the note really? (optional)"><div class="m" style="margin:6px 0">Your photos of this note are sent with the report.</div><button type="button" class="btn">Send</button> <span class="m"></span>';
+    var send=w.querySelector('button'),msg=w.querySelector('span');
+    send.onclick=async function(){var picked=[].slice.call(w.querySelectorAll('input[type=checkbox]:checked')).map(function(x){return x.value}),note=w.querySelector('input[type=text]').value.trim();
+      if(!picked.length&&!note){msg.textContent='Pick at least one.';return}
+      send.disabled=true;msg.textContent='Sending…';
+      try{var ses=await sb.auth.getSession(),uid=ses.data.session.user.id,stamp=Date.now(),paths=[],lost=0;
+        for(var side in shots){try{var img=await loadImg(shots[side]),blob=await cutJpeg(img,0,0,img.naturalWidth,img.naturalHeight,2000,900000),path=uid+'/'+stamp+'-'+side+'.jpg';
+          URL.revokeObjectURL(img.src);var up=await sb.storage.from('camera-issues').upload(path,blob,{contentType:'image/jpeg'});if(up.error)throw up.error;paths.push(path)}catch(e){lost++}}
+        var ins=await sb.from('vault_log').insert({user_id:uid,event:'camera_issue',detail:{where:'registry',wrong:picked,note:note||null,photos:paths,photos_failed:lost,read:read}});
+        if(ins.error)throw ins.error;
+        w.innerHTML='<div class="m">'+(lost?'Report sent, but a photo did not upload.':'Thanks, your report was sent.')+'</div>'}
+      catch(e){send.disabled=false;msg.textContent='Could not send. Try again.'}}}}
 async function camNote(){var f=await camPick();if(!f)return;var b=$('ncam');if(!b)return;N.camFront=f;N.gradeEst=null;b.textContent='📷 Now take the back';b.setAttribute('onclick','camBack()');
   $('nid').innerHTML='<div class="idbox"><div class="m">Front is in. Now take the back. The note is identified and graded once both sides are in.</div></div>'}
-async function camBack(){var f=await camPick();if(!f)return;var b=$('ncam');if(!b||!N.camFront)return;b.disabled=true;b.textContent='Reading both sides…';$('nid').innerHTML='';
-  try{var j=await identify(N.camFront,f,'note'),d=j.id;
+async function camBack(){var f=await camPick();if(!f)return;var b=$('ncam');if(!b||!N.camFront)return;var shots={front:N.camFront,back:f},lastRead=null;b.disabled=true;b.textContent='Reading both sides…';$('nid').innerHTML='';
+  try{var j=await identify(N.camFront,f,'note'),d=j.id;lastRead=d;
     if(d.serial)$('nse').value=d.serial;if(d.star!=null)$('nst').value=d.star?'1':'0';if(d.cert)$('nce').value=d.cert;if(d.grade)$('ngd').value=d.grade;if(d.charter)$('nch').value=d.charter;
     if(d.grader){var g=$('ngr'),o=[].slice.call(g.options).find(function(x){return x.value.toLowerCase()===String(d.grader).toLowerCase()});g.value=o?o.value:'Other'}else if(d.grader===null&&d.grade==null)$('ngr').value='Raw';
     var ids=j.matches.map(function(m){return m.row_id}),vm={};j.matches.forEach(function(m){vm[m.row_id]=m});
@@ -479,8 +497,9 @@ async function camBack(){var f=await camPick();if(!f)return;var b=$('ncam');if(!
       [['front',sv[0].blob],['back',sv[1].blob]].forEach(function(x){if(!x[1]||!$('nsave'))return;N.pending[x[0]]=x[1];N.remove[x[0]]=0;var bx=$('pb_'+x[0]);if(bx)bx.innerHTML='<img src="'+URL.createObjectURL(x[1])+'">'})}
     $('nid').innerHTML='<div class="idbox">'+esc(idLine(d))+(N.slot&&!list.length&&j.matches.length?'<div class="err" style="margin-top:6px">This note does not look like it fits this slot.</div>':'')+(d.confidence&&d.confidence!=='high'?'<div class="m">Not fully sure: check the fields below.</div>':'')+varietyLines(j.variety)+(rawEst(d)?'<div class="m" style="margin-top:8px">Looks about <b>'+esc(rawEst(d))+'</b> (estimated from both photos). <button class="btn sec" type="button" id="nest" style="margin-top:6px">Use this grade</button></div>':'')+'</div>';
     if(rawEst(d)){var est=rawEst(d);$('nest').onclick=function(){$('ngd').value=est;$('ngr').value='Raw';N.gradeEst=est;this.textContent='Grade added';this.disabled=true}}
+    issueUI($('nid'),shots,d);
     vlog('camera_prefill',{matches:j.matches.length,slot:!!N.slot},S.col&&S.col.set_id,S.col&&S.col.id)}
-  catch(e){$('nid').innerHTML='<div class="err">'+esc(e.message)+'</div>'}
+  catch(e){$('nid').innerHTML='<div class="err">'+esc(e.message)+'</div>';if(!/today's|sign in|not on for|not set up|too large/i.test(e.message||''))issueUI($('nid'),shots,lastRead)}
   b=$('ncam');if(!b)return;N.camFront=null;b.disabled=false;b.textContent='📷 Fill from a photo';b.setAttribute('onclick','camNote()')}
 
 /* edit screen: estimate a grade from the note's saved (or just-picked) front and back photos */
@@ -494,6 +513,7 @@ async function gradeFromPhotos(){var b=$('ngest'),box=$('ngid');if(!b||!box)retu
     if(est||slab){box.innerHTML='<div class="idbox"><div class="m">'+(slab?'The holder reads <b>'+esc(d.grader+' '+slab)+'</b>.':'Looks about <b>'+esc(est)+'</b> (estimated from both photos).')+' <button class="btn sec" type="button" id="nguse" style="margin-top:6px">Use this grade</button></div></div>';
       $('nguse').onclick=function(){if(slab){var g=$('ngr'),o=[].slice.call(g.options).find(function(x){return x.value.toLowerCase()===String(d.grader).toLowerCase()});g.value=o?o.value:'Other';$('ngd').value=slab;N.gradeEst=null}else{$('ngd').value=est;$('ngr').value='Raw';N.gradeEst=est}this.textContent='Grade added';this.disabled=true}}
     else box.innerHTML='<div class="m">Could not judge a grade from these photos. You can type one in the Grade box.</div>';
+    issueUI(box,{front:ph[0],back:ph[1]},d);
     vlog('grade_from_photos',{estimate:!!est,holder:!!slab},S.col&&S.col.set_id,S.col&&S.col.id)}
   catch(e){if($('ngid'))$('ngid').innerHTML='<div class="err">'+esc(e.message)+'</div>'}
   b=$('ngest');if(b){b.disabled=false;b.textContent='Estimate grade from the photos'}}
