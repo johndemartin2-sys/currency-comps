@@ -13,7 +13,7 @@ Return ONLY a JSON object, no other text, with these keys (null when not visible
 {"type": "e.g. Silver Certificate, Federal Reserve Note, Legal Tender, National Bank Note, Gold Certificate, Fractional, Military Payment Certificate",
  "denomination": "e.g. $1",
  "series": "series exactly as printed, e.g. 1935A or 1934D",
- "friedberg": "Friedberg number if printed on a holder label or certain, e.g. 1611 or 2005-G; never guess",
+ "friedberg": "Friedberg number if printed on a holder label or certain, e.g. 1611 or 2005-G; never guess. For Fractional currency, work out the exact number from the issue, denomination, design, perforations or straight edges, monogram, signatures and surcharges",
  "district": "Federal Reserve district letter A-L if shown",
  "star": true or false,
  "serial": "full serial number as printed",
@@ -23,6 +23,7 @@ Return ONLY a JSON object, no other text, with these keys (null when not visible
  "cert": "holder certification number",
  "charter": "national bank charter number if a National",
  "confidence": "high, medium or low",
+ "fr_confidence": "how sure you are of the exact Friedberg number: high, medium or low. High only if every feature that separates it from its neighbouring numbers is clearly visible in the photos (or it is printed on the holder label); if a deciding feature is on a side you were not shown, it is not high",
  "notes": "one short line on anything unclear"}`;
 
 // Used when both sides are sent. Each side arrives as the whole note followed by two close-up halves.
@@ -112,7 +113,7 @@ module.exports = async (req, res) => {
     if (!process.env.ANTHROPIC_API_KEY) return json(res, 503, { error: "Camera search is not set up yet." });
 
     // Ask for the answer as a structured form, so the reply is always readable. One retry if it comes back empty.
-    const KEYS = ["type","denomination","series","friedberg","district","star","serial","grader","grade","raw_grade_estimate","cert","charter","confidence","notes"];
+    const KEYS = ["type","denomination","series","friedberg","district","star","serial","grader","grade","raw_grade_estimate","cert","charter","confidence","fr_confidence","notes"];
     const pick3 = (v, a) => { const t = String(v == null ? "" : v).trim().toLowerCase(); return a.indexOf(t) >= 0 ? t : null; };
     const ask = async () => {
       const r = await fetch("https://api.anthropic.com/v1/messages", {
@@ -142,6 +143,12 @@ module.exports = async (req, res) => {
       return json(res, 502, { error: "Could not read the photo right now. Try again." });
     }
     const id = res1.id;
+    // Fractionals: the Fr. number is used only when the read is highly confident of it.
+    const fractional = /fraction|postage currency/i.test(String(id.type || "") + " " + String(id.series || ""));
+    if (fractional && String(id.fr_confidence || "").toLowerCase() !== "high") id.friedberg = null;
+    // "10 cents" is written 10¢ in the catalog and in the search boxes.
+    const cents = String(id.denomination || "").match(/^\s*(\d+)\s*(cents?|c|¢)\s*$/i);
+    if (cents) id.denomination = cents[1] + "¢";
     const variety = { both_sides: hasBack, mule: hasBack ? (pick3(id.mule, ["yes", "no"]) || "unsure") : "unsure", seal_shade: pick3(id.seal_shade, ["light", "dark"]),
       back_width: pick3(id.back_width, ["wide", "narrow"]), face_plate: id.face_plate ? String(id.face_plate).slice(0, 12) : null, back_plate: id.back_plate ? String(id.back_plate).slice(0, 12) : null,
       face_plate_size: pick3(id.face_plate_size, ["micro", "macro"]), back_plate_size: pick3(id.back_plate_size, ["micro", "macro"]),
