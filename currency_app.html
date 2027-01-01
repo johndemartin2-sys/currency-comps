@@ -853,6 +853,9 @@ function filterByFr(fr){
 }
 
 async function runQuery() {
+  // Searches can overlap (a slow one still in flight when a new one starts). Only the
+  // newest one may paint results or log, or a stale answer shows and logs the wrong count.
+  const mySeq = (window.__ccQSeq = (window.__ccQSeq || 0) + 1);
   window.__ccStateOff = false;
   document.getElementById("tbody").innerHTML =
     '<tr class="loading-row"><td colspan="11">Searching…</td></tr>';
@@ -864,6 +867,7 @@ async function runQuery() {
     q = q.range(page * PER, (page + 1) * PER - 1);
 
     let { data, count, error } = await q;
+    if (mySeq !== window.__ccQSeq) return;   // a newer search took over while this one ran
     if (error) throw error;
 
     // A State is only filed on notes tied to a bank. When the Fr. number typed is
@@ -877,6 +881,7 @@ async function runQuery() {
         q2 = q2.order(sortCol, { ascending: sortAsc, nullsFirst: false });
         q2 = q2.range(page * PER, (page + 1) * PER - 1);
         const r2 = await q2;
+        if (mySeq !== window.__ccQSeq) return;   // a newer search took over while this one ran
         if (!r2.error && (r2.data || []).length) { data = r2.data; count = r2.count; }
         else window.__ccStateOff = false;
       } catch (e2) { window.__ccStateOff = false; }
@@ -2473,7 +2478,7 @@ function setView(view){
   document.querySelector('.tbl-wrap').style.display = sold ? '' : 'none';
   const est = document.querySelector('.est-card'); if (est) est.style.display = sold ? '' : 'none';
   document.getElementById('liveResults').style.display = sold ? 'none' : 'block';
-  if (sold) { doSearch(); } else { runLiveSearch(); }
+  if (sold) { if (!window.__ccViewOnly) doSearch(); } else { runLiveSearch(); }
 }
 
 // Live Listings is a keyword search against eBay's Browse API. eBay treats an
@@ -3403,7 +3408,14 @@ async function readParts(file,side){var img=await loadImg(file),b=noteBox(img)||
   function fill(j){var d=j.id||{};if(typeof clearFilters==='function')clearFilters();
     var set=function(id,v){var e=el(id);if(e&&v!=null&&v!=='')e.value=v};
     if(d.charter){set('fCharter',String(d.charter).replace(/[^0-9]/g,''))}else{set('fFr',frFor(j))}
-    if(!/fraction|postage currency/i.test((d.type||'')+' '+(d.series||'')))set('fYear',String(d.series||'').replace(/^series\s*/i,'').replace(/\s+/g,''));
+    /* The year box takes a year plus at most one series letter (1935A). The model may
+       describe the series in words ("1902 Plain Back"), and glued words match nothing,
+       so only the year (and a single trailing letter) goes in the box. */
+    if(!/fraction|postage currency/i.test((d.type||'')+' '+(d.series||''))){
+      var yRaw=String(d.series||'').replace(/^series\s*(of\s*)?/i,'').trim();
+      var yM=yRaw.toUpperCase().match(/^(\d{4})\s*-?\s*([A-Z])?$/);
+      set('fYear',yM?(yM[1]+(yM[2]||'')):((yRaw.match(/\b(\d{4})\b/)||[])[1]||''));
+    }
     var den=el('fDenom'),want=String(d.denomination||'').replace(/\s+/g,'').replace(/,/g,'');if(den&&want){var o=[].slice.call(den.options).find(function(x){return x.value===want||x.text===want});if(o)den.value=o.value||o.text}
     var st=el('fStar');if(st)st.checked=d.star===true;
     var all=el('frModeAll');if(all)all.checked=true;
@@ -3425,7 +3437,7 @@ async function readParts(file,side){var img=await loadImg(file),b=noteBox(img)||
     var bb=el('ccCamBack');if(bb)bb.onclick=function(){go(true)};issueUI(box)}
   async function go(back){if(busy)return;var btn=el('ccCam'),box=el('ccCamBox');if(back&&!front)return;
     var f=await camPick();if(!f)return;busy=true;if(!back)front=f;shots=back?{front:front,back:f}:{front:f};lastRead=null;btn.disabled=true;btn.textContent=back?'Reading both sides…':'Reading the photo…';
-    try{var j=await read(front,back?f:null),d=j.id||{};lastRead=d;if(!d.friedberg&&!d.charter&&!d.series&&!d.denomination&&!(j.matches||[]).length)throw new Error('Could not tell what this note is. Try again with the note filling the frame on a plain surface.');fill(j);{var pgr=typeof ccParsePhotoGrade!=='function'?null:(d.grader&&d.grade)?ccParseHolderGrade(d.grader,d.grade):d.grader?null:ccParsePhotoGrade(d.raw_grade_estimate);if(pgr)pgr.sig=ccPhotoSig();window.__ccPhotoGrade=pgr}show(j,!!back);if(typeof setView==='function')setView('sold');window.__ccVia='photo';if(typeof doSearch==='function')await doSearch();window.__ccVia=''}
+    try{var j=await read(front,back?f:null),d=j.id||{};lastRead=d;if(!d.friedberg&&!d.charter&&!d.series&&!d.denomination&&!(j.matches||[]).length)throw new Error('Could not tell what this note is. Try again with the note filling the frame on a plain surface.');fill(j);{var pgr=typeof ccParsePhotoGrade!=='function'?null:(d.grader&&d.grade)?ccParseHolderGrade(d.grader,d.grade):d.grader?null:ccParsePhotoGrade(d.raw_grade_estimate);if(pgr)pgr.sig=ccPhotoSig();window.__ccPhotoGrade=pgr}show(j,!!back);if(typeof setView==='function'){window.__ccViewOnly=true;try{setView('sold')}finally{window.__ccViewOnly=false}}window.__ccVia='photo';if(typeof doSearch==='function')await doSearch();window.__ccVia=''}
     catch(e){box.style.display='';box.innerHTML='<div style="color:#e98">'+esc(e.message||'Could not read the photo.')+'</div>';if(!/today's|sign in|not on for|not set up|too large/i.test(e.message||''))issueUI(box)}
     busy=false;btn.disabled=false;btn.textContent='📷 Photo search (Beta)'}
   var tries=0,shown=false;
