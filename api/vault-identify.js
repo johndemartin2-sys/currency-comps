@@ -45,6 +45,24 @@ For raw_grade_estimate, judge from both sides: folds, corners, paper, stains, pi
 // Seal shade by base number, only where a published listing was checked (Greysheet, 14 Dec 2026).
 const SHADE_BY_BASE = { 1955: "light", 1956: "dark", 2004: "light", 2005: "dark" };
 
+// A Friedberg number from the photo is used only if the catalog row agrees with the note that was read.
+// The number of a raw note is recalled by the model, so it must be confirmed; a holder label number only has to not contradict.
+function frAgrees(r, id, onHolder) {
+  const den = (v) => String(v || "").replace(/[\s,]/g, "").toLowerCase();
+  const yr = (v) => (String(v || "").toUpperCase().match(/\d{4}[A-Z]?(?![A-Z0-9])/) || [""])[0];
+  if (id.denomination) {
+    if (r.denomination ? den(r.denomination) !== den(id.denomination) : !onHolder) return false;
+  }
+  if (yr(id.series) && yr(r.series_designation) && yr(id.series) !== yr(r.series_designation)) return false;
+  const fam = (v) => { const t = String(v || "").toLowerCase();
+    // Emergency issues read as their parent type, so they are not held to a type.
+    if (/world war|emergency|hawaii|africa/.test(t)) return null;
+    return /national/.test(t) ? "national" : /federal reserve bank/.test(t) ? "frbn" : /federal reserve|^frn\b|fed res/.test(t) ? "frn"
+      : /silver/.test(t) ? "silver" : /legal|united states note/.test(t) ? "legal" : /gold cert/.test(t) ? "gold" : null; };
+  const a = fam(id.type), b = fam(r.type);
+  return !(a && b && a !== b);
+}
+
 function json(res, code, body) { res.status(code).json(body); }
 
 // Which Federal Reserve district a catalog row is for: its district field, else the letter after the number.
@@ -161,13 +179,17 @@ module.exports = async (req, res) => {
 
     // Catalog match: Friedberg number first, then denomination + series + type.
     const cols = "row_id,fr_number,denomination,series_designation,series_year,type,district,districts_letters,size_category";
-    let rows = [];
+    let rows = [], frDropped = null;
     if (id.friedberg) {
       const { data: canon } = await supabase.rpc("fr_canon", { p_raw: String(id.friedberg) });
       if (canon) {
         const { data } = await supabase.from("catalog_master").select(cols).eq("fr_join_key", canon).neq("status", "invalid").limit(10);
         rows = data || [];
       }
+      const onHolder = !!id.grader, found = rows.length;
+      rows = rows.filter((r) => frAgrees(r, id, onHolder));
+      // Wrong note, or a raw note's number the catalog cannot confirm: drop it and match on what was read.
+      if (!rows.length && (found || !onHolder)) { frDropped = String(id.friedberg); id.friedberg = null; }
     }
     if (!rows.length && id.denomination && id.series) {
       const { data } = await supabase.from("catalog_master").select(cols).neq("status", "invalid")
@@ -199,6 +221,7 @@ module.exports = async (req, res) => {
     rows.sort((a, b) => (b.suggested - a.suggested) || (a.variety - b.variety) || String(a.fr_number).localeCompare(String(b.fr_number), undefined, { numeric: true }));
     rows = rows.slice(0, 40);
     const primary = rows.filter((r) => !r.variety);
+    if (frDropped && primary.length === 1) id.friedberg = primary[0].fr_number;
     const setRows = primary.length ? primary : rows;
 
     // Registry sets that accept those notes (with the star flag).
@@ -219,7 +242,7 @@ module.exports = async (req, res) => {
 
     await supabase.from("vault_log").insert({
       user_id: uid, event: "camera_search",
-      detail: { where: context || null, friedberg: id.friedberg || null, series: id.series || null, denomination: id.denomination || null,
+      detail: { where: context || null, friedberg: id.friedberg || null, fr_dropped: frDropped, series: id.series || null, denomination: id.denomination || null,
         confidence: id.confidence || null, grade_estimate: !!id.raw_grade_estimate, tries, photos: parts.length,
         variety: hasBack ? { mule: variety.mule, seal: variety.seal_shade, width: variety.back_width, face_plate: variety.face_plate, face_size: variety.face_plate_size, back_plate: variety.back_plate, back_size: variety.back_plate_size, same_note: variety.same_note } : null, first_try: tries > 1 ? { why: first.why, msg: first.msg || null, shape: first.shape || null } : null, catalog_matches: rows.length, sets: sets.length },
     });
