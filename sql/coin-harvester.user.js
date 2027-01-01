@@ -1,13 +1,16 @@
 // ==UserScript==
 // @name         Heritage Coin Harvester
 // @namespace    jdmstrategy.coins
-// @version      1.6.5
+// @version      1.7.0
 // @description  Sweep + Top Up harvester for Heritage sold coin lots -> Supabase
 // @match        https://coins.ha.com/c/search/results.zx*
 // @run-at       document-idle
 // @grant        none
 // ==/UserScript==
 
+// v1.7.0 (2027-01-01): SWEEP STOP DATE. Build + Start Sweep now reads the stop-at date: each
+//   newest-first slice ends at the first page entirely on or before it, and that slice's
+//   oldest-first pass is dropped. Blank date = full history, as before.
 // v1.6.5 (2026-12-17): HERITAGE CAP IS 5,000, NOT 10,000. Read live 2026-12-17: Heritage serves
 //   at most 100 pages of 50 per search; page 150 of 1878-CC plain MS returns page 100's lots.
 //   Every slice between 5,000 and 10,000 was losing everything past 5,000 (35 slices in the
@@ -129,7 +132,7 @@
 
 (function () {
 'use strict';
-const VERSION = '1.6.5';
+const VERSION = '1.7.0';
 
 const SB_URL  = 'https://wqizwluccqqfkedpgvve.supabase.co';
 // Paste the coin harvester's private harvest key here after installing.
@@ -798,6 +801,13 @@ async function tick(){
     const need = Math.ceil((cs.need || 0) / pageSize()) + OVERLAP_PAGES;
     if (page >= need) return nextSlice('oldest-first pass complete (' + page + ' pages)');
   }
+  // v1.7.0: a sweep with a stop date leaves a newest-first slice once a whole page is that old,
+  // and drops the oldest-first pass queued for the same slice.
+  if (st.mode === 'sweep' && st.cutoff && cs && !cs.asc && r.newest && r.newest <= st.cutoff){
+    const nx = st.slices[st.i+1];
+    if (nx && nx.asc && JSON.stringify(nx.f) === JSON.stringify(cs.f)) st.slices.splice(st.i+1, 1);
+    return nextSlice('reached cutoff ' + st.cutoff);
+  }
   if (cs && cs.capPages && page >= Math.floor(HERITAGE_CAP / pageSize()))
     return nextSlice('newest-first pass reached Heritage 10,000 cap');
   if (st.mode === 'topup'){
@@ -902,6 +912,8 @@ async function buildSweep(){
   const y1 = parseInt(el('chq14-y1').value, 10), y2 = parseInt(el('chq14-y2').value, 10);
   if (!y1 || !y2){ st.msg = 'need both years'; return paint(); }
   const lo = Math.min(y1,y2), hi = Math.max(y1,y2);
+  const cut = el('chq14-cut').value.trim();
+  if (cut && !/^\d{4}-\d{2}-\d{2}$/.test(cut)){ st.msg = 'cutoff must be YYYY-MM-DD'; return paint(); }
   st.msg = 'building queue, reading Heritage counts ' + lo + '-' + hi + ' ...'; paint();
   let slices = [], gaps = [];
   for (let y = lo; y <= hi; y++){
@@ -918,10 +930,11 @@ async function buildSweep(){
   const lots = slices.reduce(function(a,s){ return a + (s.n || 0); }, 0);
   const lost = gaps.reduce(function(a,g){ return a + (g.n || 0); }, 0);
   const ps = parseInt((el('chq14-ps')||{}).value,10) || PER_PAGE_DEFAULT;
-  st = Object.assign(FRESH(), { mode:'sweep', running:true, i:0, slices:slices, gaps:gaps, expect:1, ps:ps,
+  st = Object.assign(FRESH(), { mode:'sweep', running:true, cutoff:cut, i:0, slices:slices, gaps:gaps, expect:1, ps:ps,
         total: slices[0].n || null,
         msg:'sweep armed: ' + slices.length + ' slices - ~' + lots + ' lots - ~' +
-            Math.ceil(lots/ps) + ' pages' + (lost ? ' - GAP ' + lost + ' lots unreachable, see panel' : ' - no gaps') });
+            Math.ceil(lots/ps) + ' pages' + (lost ? ' - GAP ' + lost + ' lots unreachable, see panel' : ' - no gaps') +
+            (cut ? ' - each slice stops at ' + cut : '') });
   save(); paint();
   location.href = sliceUrl(slices[0].f, 1);
 }
@@ -1011,7 +1024,7 @@ function buildPanel(){
     '<div class="row" id="chq14-desigs"></div>' +
     '<div id="chq14-gaps"></div>' +
     '<div class="row"><button id="chq14-build">Build + Start Sweep</button></div>' +
-    '<div class="row">TOP UP stop at <input id="chq14-cut" size="10" placeholder="YYYY-MM-DD"></div>' +
+    '<div class="row">STOP AT (top up + sweep) <input id="chq14-cut" size="10" placeholder="YYYY-MM-DD"></div>' +
     '<div class="row"><button id="chq14-topup">Start Top Up</button></div>' +
     '<div class="row"><button id="chq14-dry">Dry Run</button><button id="chq14-page">Page</button>' +
     '<button id="chq14-resume">Resume</button><button id="chq14-stop">Stop</button>' +
