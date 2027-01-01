@@ -227,8 +227,11 @@ module.exports = async (req, res) => {
     // Registry sets that accept those notes (with the star flag).
     let sets = [];
     if (setRows.length) {
-      const { data: acc } = await supabase.from("vault_slot_accepts").select("slot_id,star")
-        .in("catalog_row_id", setRows.map((r) => r.row_id)).eq("star", !!id.star).limit(2000);
+      // A charter slot counts only when the photo read that same charter.
+      const charter = String(id.charter || "").replace(/\D/g, "").replace(/^0+/, "");
+      const { data: acc } = await supabase.from("vault_slot_accepts").select("slot_id,star,vault_slots!inner(charter)")
+        .in("catalog_row_id", setRows.map((r) => r.row_id)).eq("star", !!id.star)
+        .or(charter ? `charter.is.null,charter.eq.${charter}` : "charter.is.null", { referencedTable: "vault_slots" }).limit(2000);
       const slotIds = [...new Set((acc || []).map((a) => a.slot_id))];
       if (slotIds.length) {
         const { data: sl } = await supabase.from("vault_slots").select("set_id").in("id", slotIds.slice(0, 1000));

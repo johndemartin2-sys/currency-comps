@@ -170,8 +170,8 @@ async function loadMine(){
   S.cat={};
   for(var cc of chunks(ids,100)){var cr=await sb.from('catalog_master').select('row_id,fr_number,denomination,series_designation,series_year,type').in('row_id',cc);if(!cr.error)cr.data.forEach(function(c){S.cat[c.row_id]=c})}
   for(var ch of chunks(ids,100)){
-    var acc=await pageAll(function(){return sb.from('vault_slot_accepts').select('slot_id,catalog_row_id,star,vault_slots(set_id,block)').in('catalog_row_id',ch).order('slot_id').order('catalog_row_id')});
-    acc.forEach(function(a){var sl=a.vault_slots;if(!sl)return;S.all.forEach(function(i){if(i.catalog_row_id!==a.catalog_row_id||!!i.is_star!==a.star)return;if(sl.block&&serialBlock(i)!==sl.block)return;
+    var acc=await pageAll(function(){return sb.from('vault_slot_accepts').select('slot_id,catalog_row_id,star,vault_slots(set_id,block,charter)').in('catalog_row_id',ch).order('slot_id').order('catalog_row_id')});
+    acc.forEach(function(a){var sl=a.vault_slots;if(!sl)return;S.all.forEach(function(i){if(i.catalog_row_id!==a.catalog_row_id||!!i.is_star!==a.star)return;if(sl.block&&serialBlock(i)!==sl.block)return;if(sl.charter&&charterNo(i)!==sl.charter)return;
       var f=S.fit[sl.set_id]=S.fit[sl.set_id]||{filled:{},total:0};f.filled[a.slot_id]=1;var fb=S.fitBy[i.id]=S.fitBy[i.id]||[];if(fb.indexOf(sl.set_id)<0)fb.push(sl.set_id)})});
   }
   (S.cols||[]).forEach(function(c){if(c.set_id&&!S.fit[c.set_id])S.fit[c.set_id]={filled:{},total:0}});
@@ -186,9 +186,9 @@ async function reloadView(){await loadCols();if(S.view==='home'){S.items=S.all;r
 function setById(id){return (S.sets||[]).find(function(s){return s.id===id})}
 async function loadSlots(setId){
   var out=[],from=0;
-  while(true){var r=await sb.from('vault_slots').select('id,position,label,star,block,vault_slot_accepts(catalog_row_id,star)').eq('set_id',setId).order('position').range(from,from+999);
+  while(true){var r=await sb.from('vault_slots').select('id,position,label,star,block,charter,vault_slot_accepts(catalog_row_id,star)').eq('set_id',setId).order('position').range(from,from+999);
     if(r.error)throw r.error;out=out.concat(r.data);if(r.data.length<1000)break;from+=1000}
-  return out.map(function(s){return{id:s.id,pos:s.position,label:s.label,star:s.star,block:s.block,acc:s.vault_slot_accepts.map(function(a){return {r:a.catalog_row_id,s:a.star}})}});
+  return out.map(function(s){return{id:s.id,pos:s.position,label:s.label,star:s.star,block:s.block,charter:s.charter,acc:s.vault_slot_accepts.map(function(a){return {r:a.catalog_row_id,s:a.star}})}});
 }
 S.ph={};
 async function loadPhotos(items){S.ph={};if(!S.ent||!S.ent.photos||!items.length)return;
@@ -212,7 +212,8 @@ function photoPicker(it){if(!S.ent||!S.ent.photos)return '<p class="m" style="ma
 async function pickPhoto(side,inp){var f=inp.files&&inp.files[0];if(!f)return;var box=$('pb_'+side);box.textContent='Preparing…';
   try{var nv=await noteOnly(f,null),b=nv.blob;N.crop=N.crop||{};N.crop[side]=nv.how;N.pending[side]=b;N.remove[side]=0;box.innerHTML='<img src="'+URL.createObjectURL(b)+'">'}catch(e){box.textContent=e.message}}
 function serialBlock(i){var s=String(i.serial||'').toUpperCase().replace(/[^A-Z0-9*]/g,'');if(!s)return '';var last=s.replace(/\*+$/,'').slice(-1);if(!/[A-Z]/.test(last))return '';if(i.is_star||s[0]==='*')return '*'+last;return /[A-Z]/.test(s[0])?s[0]+last:''}
-function ownedBy(slot,items){return items.filter(function(i){return slot.acc.some(function(a){return a.r===i.catalog_row_id&&a.s===!!i.is_star})&&(!slot.block||serialBlock(i)===slot.block)})}
+function charterNo(i){return String(i.charter_number||'').replace(/\D/g,'').replace(/^0+/,'')}
+function ownedBy(slot,items){return items.filter(function(i){return slot.acc.some(function(a){return a.r===i.catalog_row_id&&a.s===!!i.is_star})&&(!slot.block||serialBlock(i)===slot.block)&&(!slot.charter||charterNo(i)===slot.charter)})}
 
 /* ---------- views ---------- */
 function go(v,arg){S.view=v;if(v==='col'){S.colId=arg;S.slotFilter='all'}if(v==='set'||v==='myset')S.setId=arg;render();window.scrollTo(0,0)}
@@ -275,7 +276,7 @@ function drawSets(){
     h+=shelf('Start with a run',pickNames(['1935 $1 Silver Certificate Series Set','$1 Silver Certificates, 1928 to 1928E','$5 Silver Certificates, 1934 to 1934D','$10 Silver Certificates, 1934 to 1934D','$10 Federal Reserve Notes, 1934 to 1934D','$20 Federal Reserve Notes, 1950 to 1950E','$1 Federal Reserve Notes, 1963 to 1963B','$2 Legal Tender Notes, 1928 to 1928G']));
     h+=shelf('District sets, A to L',pickNames(['$10 Federal Reserve Note - 1934D Series Set','$5 Federal Reserve Note - 1934 Series Set','$20 Federal Reserve Note - 1934 Series Set','$1 Federal Reserve Note - 1963 Series Set','$20 Federal Reserve Note - 1950 Series Set','$5 Federal Reserve Note - 1928 Series Set']));
     h+=shelf('Classic type sets',pickNames(['100 Greatest American Currency Notes, Type Set, by Bowers and Sundman','Large Size Silver Certificate Type Set, 1880-1923 Issue','Large Size Federal Reserve Notes Type Set, 1914 & 1918 Issue, Fr. 832 - Fr. 1133','Series of 1902 Type Set','Fractional Currency, Complete Type Set','Small Size Silver Certificate Denomination Type Set']));
-    h+=shelf('1935 $1 block sets',S.sets.filter(function(s){return s.kind==='Block set'}));
+    h+=shelf('1935 $1 block sets',S.sets.filter(function(s){return s.kind==='Block set'&&s.category==='Small Size Silver Certificates'}));
     h+='<div class="cat-h">Browse all</div><div class="grid">'+Object.keys(cats).sort().map(function(c){return tile(imgUrl(c),c.replace(/^(Small|Large) Size /,''),c,cats[c].length+(cats[c].length===1?' set':' sets'),'browseTo(\''+c.replace(/'/g,"\\'")+'\',null)')}).join('')+'</div>';
   }else{
     var list=cats[b.cat]||[],dens={};list.forEach(function(s){var d=denOf(s.name)||'Other';(dens[d]=dens[d]||[]).push(s)});
@@ -526,7 +527,7 @@ async function addNote(slotId,itemId){
   var v=function(k){return esc(it&&it[k]!=null?it[k]:'')};
   modal('<h2>'+(it?'Edit note':'Add a note')+'</h2>'+(s?'<p class="m">'+esc(s.label)+'</p>':'')+
    (S.ent&&S.ent.camera&&!it?'<button class="btn sec cam" id="ncam" onclick="camNote()">📷 Fill from a photo</button><div class="m" style="margin:2px 0 6px">Front, then back. Fill the frame with the note on a plain surface.</div><div id="nid"></div>':'')+'<label>Catalog number</label><input class="in" id="nq" placeholder="e.g. 1700, 273, CT-12" autocomplete="off" value="'+esc(N.catNum||'')+'"><div class="pick hide" id="npick"></div>'+
-   '<div class="g2"><div><label>Charter number (Nationals)</label><input class="in" id="nch" inputmode="numeric" value="'+v('charter_number')+'"></div><div><label>Star / replacement</label><select class="in" id="nst"><option value="0">No</option><option value="1"'+((it?it.is_star:s&&s.star)?' selected':'')+'>Yes</option></select></div></div>'+
+   '<div class="g2"><div><label>Charter number (Nationals)</label><input class="in" id="nch" inputmode="numeric" value="'+(it?v('charter_number'):esc((s&&s.charter)||''))+'"></div><div><label>Star / replacement</label><select class="in" id="nst"><option value="0">No</option><option value="1"'+((it?it.is_star:s&&s.star)?' selected':'')+'>Yes</option></select></div></div>'+
    '<label>Serial number</label><input class="in" id="nse" placeholder="'+(s&&s.block?'Block '+esc(s.block)+(s.block[0]==='*'?' · e.g. *12345678'+esc(s.block[1]):' · e.g. '+esc(s.block[0])+'12345678'+esc(s.block[1])):'')+'" value="'+v('serial')+'">'+(s&&s.block?'<div class="m" style="margin-top:4px">Fills this slot once the serial is entered.</div>':'')+
    '<div class="g2"><div><label>Grading company</label><select class="in" id="ngr">'+['','PMG','PCGS Banknote','CGA','Raw','Other'].map(function(g){return '<option'+((it&&it.grader===g)?' selected':'')+'>'+g+'</option>'}).join('')+'</select></div><div><label>Grade</label><input class="in" id="ngd" placeholder="e.g. 64 EPQ" value="'+v('grade')+'"></div></div>'+
    (it&&S.ent&&S.ent.camera?'<button class="btn sec" type="button" id="ngest" onclick="gradeFromPhotos()" style="margin-top:8px">Estimate grade from the photos</button><div id="ngid"></div>':'')+
