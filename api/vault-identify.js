@@ -7,6 +7,8 @@ const { createClient } = require("@supabase/supabase-js");
 const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
 const MODEL = process.env.VAULT_VISION_MODEL || "claude-sonnet-5-5";
 const DAILY_CAP = 50;
+// Temporary no-limit accounts: user id -> when the exception ends (UTC).
+const NO_CAP_UNTIL = { "0c16945b-ff3e-40dd-9084-d4c8df6c4519": "2027-01-03T05:00:00Z" }; // through 2 Jan 2027, Eastern
 
 const PROMPT = `You are identifying a United States paper money note (or a graded holder containing one) from a photo.
 Return ONLY a JSON object, no other text, with these keys (null when not visible or not sure):
@@ -114,7 +116,8 @@ module.exports = async (req, res) => {
     const start = new Date(); start.setUTCHours(0, 0, 0, 0);
     const { count } = await supabase.from("vault_log").select("id", { count: "exact", head: true })
       .eq("user_id", uid).eq("event", "camera_search").gte("created_at", start.toISOString());
-    if ((count || 0) >= DAILY_CAP) return json(res, 429, { error: "That's today's " + DAILY_CAP + " camera searches. More tomorrow." });
+    const uncapped = Date.now() < Date.parse(NO_CAP_UNTIL[uid] || 0);
+    if (!uncapped && (count || 0) >= DAILY_CAP) return json(res, 429, { error: "That's today's " + DAILY_CAP + " camera searches. More tomorrow." });
 
     const { image, images, media_type, context } = req.body || {};
     // New pages send both sides as a list of parts; an older open page sends one front photo.
@@ -250,7 +253,7 @@ module.exports = async (req, res) => {
         variety: hasBack ? { mule: variety.mule, seal: variety.seal_shade, width: variety.back_width, face_plate: variety.face_plate, face_size: variety.face_plate_size, back_plate: variety.back_plate, back_size: variety.back_plate_size, same_note: variety.same_note } : null, first_try: tries > 1 ? { why: first.why, msg: first.msg || null, shape: first.shape || null } : null, catalog_matches: rows.length, sets: sets.length },
     });
 
-    return json(res, 200, { id, variety, matches: rows, sets, left: DAILY_CAP - (count || 0) - 1 });
+    return json(res, 200, { id, variety, matches: rows, sets, left: uncapped ? null : DAILY_CAP - (count || 0) - 1 });
   } catch (e) {
     console.error(e);
     return json(res, 500, { error: "Something went wrong reading the photo." });
