@@ -192,8 +192,8 @@ function hasVal(i){var v=S.val[i.id];return !!v&&v.mid!=null}
 function confText(v){return (v.confidence||'')+(v.match_type==='broader'?' · broader match':'')}
 function valSide(i){var v=S.val[i.id];return '<div style="text-align:right;flex:none">'+(hasVal(i)?'<div style="font-weight:700;color:var(--gold)">'+usd(v.mid)+'</div><div class="m">'+esc(confText(v))+'</div>':'<div class="m">No value yet</div>')+'</div>'}
 function valGroup(i){if(charterNo(i))return '1929 Nationals';var c=S.cat&&S.cat[i.catalog_row_id],n=String((c&&c.fr_number)||i.catalog_number||'');
-  if(/^15\d\d/.test(n))return 'Legal Tender 1500s';if(/^16\d\d/.test(n))return 'Silver Certificates 1600s';if(/^(19|20)\d\d-/.test(n)||n==='1935-B'||n==='1940')return 'Federal Reserve Notes';
-  if(/^23\d\d/.test(n))return 'WWII Emergency 2300s';if(/^24\d\d/.test(n))return 'Gold Certificates 2400s';if(/^300\d/.test(n))return 'Fr. 3000s';if(/^\d{2,3}(s1)?$/.test(n))return 'Large Size';return 'Other'}
+  if(/^15\d\d/.test(n))return 'Legal Tender 1500s';if(/^16\d\d/.test(n))return 'Silver Certificates 1600s';if(/^(18[5-9]\d|19\d\d|2[012]\d\d)(?!\d)/.test(n))return 'Federal Reserve Notes';
+  if(/^23\d\d/.test(n))return 'WWII Emergency 2300s';if(/^24\d\d/.test(n))return 'Gold Certificates 2400s';if(/^300\d/.test(n))return 'Fr. 3000s';if(/^(\d{2,3}|1[0-4]\d\d)(-?[A-Z]{1,2}|s1|[a-z])?$/.test(n))return 'Large Size';return 'Other'}
 function valHome(){if(!S.ent||!S.ent.values||!S.all.length)return '';
   var t=0,lo=0,hi=0,k=0,c={High:0,Medium:0,Low:0},br=0,g={},asof=null;
   S.all.forEach(function(i){var v=S.val[i.id],n=valGroup(i);g[n]=g[n]||{n:0,t:0};g[n].n++;if(!v)return;if(!asof||v.calculated_at<asof)asof=v.calculated_at;if(v.mid==null)return;
