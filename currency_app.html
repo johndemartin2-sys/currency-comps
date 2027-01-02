@@ -1869,6 +1869,14 @@ function logSearch(resultCount) {
       document.getElementById('authSub').textContent = ccMode==='signin' ? 'Sign in to access the tool.' : 'Create your account.';
       showAuthErr('');
     }
+    // A link from the vault (?fr=, ?charter=, ?star=1) fills the search and runs it once.
+    var ccLinkDone=false;
+    function ccOpenFromLink(){
+      var p=new URLSearchParams(location.search), fr=p.get('fr'), ch=p.get('charter');
+      if(ccLinkDone||(!fr&&!ch)) return; ccLinkDone=true;
+      setTimeout(function(){ var set=function(id,v){ var e=document.getElementById(id); if(e&&v) e.value=v.slice(0,20); };
+        set('fFr',fr); set('fCharter',ch); var st=document.getElementById('fStar'); if(st) st.checked=p.get('star')==='1'; doSearch(); }, 1500);
+    }
     async function startApp(){
       if(!sb){ try{ sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'currency-comps-auth' } }); }catch(e){} }
       try{
@@ -1882,6 +1890,7 @@ function logSearch(resultCount) {
           if(held) return;
           initSupabase();
           ccTrialRefresh();
+          ccOpenFromLink();
         } else {
           // 24-hour trial: a visitor arriving on a trial link sees the email box, not the password box.
           var tg=false; try{ tg = ccTrialShowEmail(); }catch(_t2){ tg=false; }

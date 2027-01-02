@@ -163,7 +163,7 @@ async function loadCols(){
 }
 /* every note the collector owns, and every set each note fills */
 async function loadMine(){
-  S.all=await pageAll(function(){return sb.from('vault_items').select('*').order('created_at')});await loadPhotos(S.all);
+  S.all=await pageAll(function(){return sb.from('vault_items').select('*').order('created_at')});await loadPhotos(S.all);await loadVals();
   S.counts={};S.all.forEach(function(x){S.counts[x.collection_id]=(S.counts[x.collection_id]||0)+1});
   S.fit={};S.fitBy={};
   var ids=[];S.all.forEach(function(i){if(i.catalog_row_id!=null&&ids.indexOf(i.catalog_row_id)<0)ids.push(i.catalog_row_id)});
@@ -177,6 +177,46 @@ async function loadMine(){
   (S.cols||[]).forEach(function(c){if(c.set_id&&!S.fit[c.set_id])S.fit[c.set_id]={filled:{},total:0}});
   for(var sc of chunks(Object.keys(S.fit).map(Number),60)){var sl=await pageAll(function(){return sb.from('vault_slots').select('set_id').in('set_id',sc).order('id')});sl.forEach(function(x){S.fit[x.set_id].total++})}
 }
+/* ---------- values (only for accounts switched on) ---------- */
+S.val={};S.slow={};
+async function loadVals(){S.val={};if(!S.ent||!S.ent.values)return;
+  try{(await pageAll(function(){return sb.from('vault_values').select('*').order('item_id')})).forEach(function(v){S.val[v.item_id]=v})}catch(e){}}
+/* ask for one note's value after a save; stop waiting at 10 seconds */
+async function askValue(id){delete S.slow[id];if(!S.ent||!S.ent.values)return;
+  var ok=await Promise.race([sb.rpc('vault_value_request',{p_item:id}).then(function(r){return !r.error},function(){return false}),new Promise(function(res){setTimeout(function(){res(false)},10000)})]);
+  if(!ok)S.slow[id]=1}
+var SLOW_MSG='This value is taking too long to calculate. It will be filled in overnight.';
+function usd(n){return '$'+Math.round(Number(n)).toLocaleString()}
+function dayText(d,short){var x=new Date(String(d).length===10?d+'T12:00:00':d);return x.toLocaleDateString('en-US',short?{month:'short',year:'numeric'}:{month:'short',day:'numeric',year:'numeric'})}
+function hasVal(i){var v=S.val[i.id];return !!v&&v.mid!=null}
+function confText(v){return (v.confidence||'')+(v.match_type==='broader'?' · broader match':'')}
+function valSide(i){var v=S.val[i.id];return '<div style="text-align:right;flex:none">'+(hasVal(i)?'<div style="font-weight:700;color:var(--gold)">'+usd(v.mid)+'</div><div class="m">'+esc(confText(v))+'</div>':'<div class="m">No value yet</div>')+'</div>'}
+function valGroup(i){if(charterNo(i))return '1929 Nationals';var c=S.cat&&S.cat[i.catalog_row_id],n=String((c&&c.fr_number)||i.catalog_number||'');
+  if(/^15\d\d/.test(n))return 'Legal Tender 1500s';if(/^16\d\d/.test(n))return 'Silver Certificates 1600s';if(/^(19|20)\d\d-/.test(n)||n==='1935-B'||n==='1940')return 'Federal Reserve Notes';
+  if(/^23\d\d/.test(n))return 'WWII Emergency 2300s';if(/^24\d\d/.test(n))return 'Gold Certificates 2400s';if(/^300\d/.test(n))return 'Fr. 3000s';if(/^\d{2,3}(s1)?$/.test(n))return 'Large Size';return 'Other'}
+function valHome(){if(!S.ent||!S.ent.values||!S.all.length)return '';
+  var t=0,lo=0,hi=0,k=0,c={High:0,Medium:0,Low:0},br=0,g={},asof=null;
+  S.all.forEach(function(i){var v=S.val[i.id],n=valGroup(i);g[n]=g[n]||{n:0,t:0};g[n].n++;if(!v)return;if(!asof||v.calculated_at<asof)asof=v.calculated_at;if(v.mid==null)return;
+    k++;t+=+v.mid;lo+=+v.low;hi+=+v.high;g[n].t+=+v.mid;if(c[v.confidence]!=null)c[v.confidence]++;if(v.match_type==='broader')br++});
+  if(!k)return '<div class="card"><div class="m">Values will appear after the nightly run.</div></div>';
+  var left=S.all.length-k;
+  var h='<div class="card" style="border-color:var(--gold-dim)"><div class="m" style="text-transform:uppercase;letter-spacing:1px">Estimated value</div><div style="font-size:36px;font-weight:700;color:var(--gold)">'+usd(t)+'</div><div>Range '+usd(lo)+' – '+usd(hi)+'</div>'+
+    '<div class="m" style="margin-top:8px">'+k+' of '+S.all.length+' notes valued'+(left?' · '+left+' need a look':'')+'</div><div class="m">Confidence: '+c.High+' high · '+c.Medium+' medium · '+c.Low+' low'+(br?' · '+br+' broader match':'')+'</div><div class="m">As of '+dayText(asof)+'</div></div>';
+  h+='<div class="list">'+Object.keys(g).sort(function(a,b){return g[b].t-g[a].t}).map(function(n){return '<div class="row" style="padding:9px 12px;border-bottom:1px solid var(--border)"><div>'+esc(n)+' <span class="m">· '+g[n].n+'</span></div><div class="t">'+(g[n].t?usd(g[n].t):'—')+'</div></div>'}).join('')+'</div>';
+  return h+'<div class="m" style="text-align:center;margin:8px 0 14px">Estimates from past sales, not appraisals.</div>'}
+var VSRC={heritage:'Heritage',heritage_auctions:'Heritage',stacks_bowers:'Stack\'s Bowers',stacksbowers:'Stack\'s Bowers',lyn_knight:'Lyn Knight',greatcollections:'GreatCollections',ebay:'eBay'};
+function valBox(i){if(!S.ent||!S.ent.values)return '';var v=S.val[i.id];
+  if(!v)return '<div class="card"><div class="m">'+(S.slow[i.id]?SLOW_MSG:'No value yet. It will be filled in overnight.')+'</div></div>';
+  if(v.mid==null)return '<div class="card"><div class="t">No value yet</div><div class="m">'+(i.catalog_row_id==null&&!i.catalog_number?'Pick a catalog match on this note.':'Not enough past sales to price this note.')+'</div></div>';
+  var rec=v.recent||[];
+  var h='<div class="card" style="border-color:var(--gold-dim);margin-top:10px"><div class="m" style="text-transform:uppercase;letter-spacing:1px">Estimated value</div><div style="font-size:32px;font-weight:700;color:var(--gold)">'+usd(v.mid)+'</div><div>Range '+usd(v.low)+' – '+usd(v.high)+'</div>'+
+    '<div class="m" style="margin-top:6px">'+esc(v.confidence)+' confidence · '+v.sales_used+' sales'+(rec[0]&&rec[0].d?' · latest '+dayText(rec[0].d,true):'')+'</div>'+
+    (v.match_type==='broader'?'<div class="m">Broader match: too few sales of this exact note, so wider sales were used.</div>':'')+'<div class="m">As of '+dayText(v.calculated_at)+'</div></div>';
+  if(rec.length)h+='<div class="card"><div class="m">Recent sales</div>'+rec.map(function(r){var raw=!r.c||r.c==='raw'||r.c==='unknown';return '<div class="row" style="padding:8px 0;border-top:1px solid var(--border);font-size:13px"><div>'+esc([r.d?dayText(r.d,true):'',VSRC[r.s]||r.s,raw?'Raw':r.c+(r.g?' '+r.g:'')+(r.q&&r.q!=='none'?' '+r.q:'')].filter(Boolean).join(' · '))+'</div><div class="t">'+usd(r.p)+'</div></div>'}).join('')+'</div>';
+  return h}
+function compsLink(i){if(!S.ent||!S.ent.values)return '';var c=S.cat&&S.cat[i.catalog_row_id],n=String((c&&c.fr_number)||i.catalog_number||''),q=[];
+  if(/^\d/.test(n))q.push('fr='+encodeURIComponent(n));if(charterNo(i))q.push('charter='+charterNo(i));
+  return q.length?'<a class="btn" style="text-decoration:none" target="_blank" href="https://currencycomps.com/currency_app.html?'+q.join('&')+(i.is_star?'&star=1':'')+'">See all comps</a>':''}
 function isStarted(id){return (S.cols||[]).some(function(c){return c.set_id===id})}
 function otherFits(){return Object.keys(S.fit||{}).map(Number).filter(function(id){return setById(id)&&fitN(id)&&!isStarted(id)})}
 function fitN(setId){var f=S.fit&&S.fit[setId];return f?Object.keys(f.filled).length:0}
@@ -195,7 +235,7 @@ async function loadPhotos(items){S.ph={};if(!S.ent||!S.ent.photos||!items.length
   var r={data:[]};try{r.data=await pageAll(function(){return sb.from('vault_photos').select('item_id,side,path').order('created_at')})}catch(e){return}if(!r.data.length)return;
   var m={};for(var pc of chunks(r.data.map(function(x){return x.path}),200)){var u=await sb.storage.from('vault-photos').createSignedUrls(pc,3600);(u.data||[]).forEach(function(x){m[x.path]=x.signedUrl})}
   r.data.forEach(function(x){(S.ph[x.item_id]=S.ph[x.item_id]||{})[x.side]={url:m[x.path],path:x.path}})}
-async function loadEnt(){S.ent={photos:false,camera:false};try{var a=await sb.rpc('has_entitlement',{p_product:'vault_photos'}),b=await sb.rpc('has_entitlement',{p_product:'vault_camera'});S.ent.photos=a.data===true;S.ent.camera=b.data===true}catch(e){}}
+async function loadEnt(){S.ent={photos:false,camera:false,values:false};try{var v=await sb.rpc('has_entitlement',{p_product:'vault_values'});S.ent.values=v.data===true;var a=await sb.rpc('has_entitlement',{p_product:'vault_photos'}),b=await sb.rpc('has_entitlement',{p_product:'vault_camera'});S.ent.photos=a.data===true;S.ent.camera=b.data===true}catch(e){}}
 function shrink(file){return new Promise(function(res,rej){var img=new Image(),url=URL.createObjectURL(file);img.onload=function(){var max=1600,w=img.naturalWidth,h=img.naturalHeight,k=Math.min(1,max/Math.max(w,h));
   var c=document.createElement('canvas');c.width=Math.round(w*k);c.height=Math.round(h*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);
   var q=0.85;(function go(){c.toBlob(function(b){if(!b)return rej(new Error('Could not read that photo.'));if(b.size>500000&&q>0.45){q-=0.1;go()}else res(b)},'image/jpeg',q)})()};
@@ -234,6 +274,7 @@ function renderHome(){
     var sids=Object.keys(S.fit).map(Number).filter(function(id){return setById(id)&&isStarted(id)}).sort(function(a,b){var fa=S.fit[a],fb=S.fit[b],pa=fa.total?fitN(a)/fa.total:0,pb=fb.total?fitN(b)/fb.total:0;return pb-pa||String(setById(a).name).localeCompare(setById(b).name,undefined,{numeric:true})});
     var groups=S.cols.filter(function(c){return !c.set_id&&!(inv&&c.id===inv.id)});
     h+='<div style="margin-bottom:10px"><h2>My collection</h2><div class="sub" style="margin:0">'+n+' note'+(n===1?'':'s')+' · '+sids.length+' set'+(sids.length===1?'':'s')+'</div></div>';
+    h+=valHome();
     h+=(cam?'<button class="btn cam" onclick="addNote();camNote()">📷 Add a note from a photo</button>':'')+'<button class="btn'+(cam?' sec':'')+' cam" onclick="addNote()">+ Add a note</button>';
     if(!n&&!sids.length)h+='<div class="empty">No notes yet.<br>Add a note once and it counts in every set you start.</div>';
     if(n)h+='<div class="card click" style="margin-top:12px" onclick="go(\'notes\')"><div class="row"><div><div class="t">All my notes</div><div class="m">'+n+' note'+(n===1?'':'s')+'</div></div><div class="m">Open ›</div></div></div>';
@@ -355,7 +396,8 @@ function drawCol(){
   var c=S.col,st=c.set_id&&setById(c.set_id),h='<button class="back" onclick="S.tab=\'cols\';go(\'home\')">‹ My collection</button>';
   var pinned=c.pseudo&&c.set_id&&(S.cols||[]).some(function(x){return x.set_id===c.set_id});
   if(st)h+='<div class="tile" style="cursor:default;margin-bottom:12px"><div class="ph">'+ph(setImg(st),denOf(st.name)||'★')+'</div></div>';
-  h+='<div class="row"><div><h2>'+esc(c.name)+'</h2><div class="sub" style="margin:0">'+(st?'Registry set · filled from all your notes':c.pseudo?S.items.length+' note'+(S.items.length===1?'':'s'):'Own group')+'</div></div>'+(c.pseudo?(c.set_id?(pinned?'<button class="ib" id="unpin" onclick="unpinSet('+c.set_id+')">Remove</button>':'<button class="ib" id="pinb" onclick="pinSet('+c.set_id+')">Start</button>'):''):'<button class="ib" onclick="editCol()">Edit</button>')+'</div>';
+  var allNotes=c.pseudo&&!c.set_id,tot$=0;if(allNotes&&S.ent&&S.ent.values){S.items.forEach(function(i){if(hasVal(i))tot$+=+S.val[i.id].mid})}
+  h+='<div class="row"><div><h2>'+esc(c.name)+'</h2><div class="sub" style="margin:0">'+(st?'Registry set · filled from all your notes':c.pseudo?S.items.length+' note'+(S.items.length===1?'':'s')+(tot$?' · '+usd(tot$)+' estimated':''):'Own group')+'</div></div>'+(c.pseudo?(c.set_id?(pinned?'<button class="ib" id="unpin" onclick="unpinSet('+c.set_id+')">Remove</button>':'<button class="ib" id="pinb" onclick="pinSet('+c.set_id+')">Start</button>'):''):'<button class="ib" onclick="editCol()">Edit</button>')+'</div>';
   if(S.slots){
     var own=S.slots.filter(function(s){return ownedBy(s,S.items).length}).length,tot=S.slots.length;
     h+='<div class="card" style="margin-top:12px"><div class="row"><div class="t">'+own+' of '+tot+' filled</div><div class="m">'+(tot?Math.round(100*own/tot):0)+'%</div></div><div class="bar"><i style="width:'+(tot?100*own/tot:0)+'%"></i></div></div>';
@@ -365,14 +407,17 @@ function drawCol(){
   }else{
     h+='<div class="acts" style="margin:12px 0"><button class="btn" onclick="addNote()">+ Add a note</button></div>';
     if(!S.items.length)h+='<div class="empty">No notes yet.</div>';
-    S.items.forEach(function(i){h+=noteCard(i)});
+    var list=S.items.slice();if(allNotes&&S.ent&&S.ent.values)list.sort(function(a,b){return (hasVal(b)?+S.val[b.id].mid:-1)-(hasVal(a)?+S.val[a.id].mid:-1)});
+    list.forEach(function(i){h+=noteCard(i)});
   }
   app.innerHTML=h;
 }
 function noteLine(i){return [(i.grader&&i.grade?i.grader+' '+i.grade:(i.grade||''))+(i.grade&&i.grade_estimated?' (est.)':''),i.serial?'#'+i.serial:''].filter(Boolean).join(' ')||'Owned'}
 /* a note's title in the checklist slot format: Fr. number · denomination series type */
 function noteTitle(i){var c=S.cat&&S.cat[i.catalog_row_id];return (c?(/^\d/.test(c.fr_number||'')?'Fr. ':'')+catText(c):(i.catalog_number||'Note'))+(i.is_star?' ★':'')+(i.charter_number?' · Ch. '+i.charter_number:'')}
-function noteCard(i){return '<div class="card click" onclick="showNote(\''+i.id+'\')"><div class="t">'+esc(noteTitle(i))+'</div><div class="m">'+esc(noteLine(i))+'</div></div>'}
+function noteCard(i){var body='<div class="t">'+esc(noteTitle(i))+'</div><div class="m">'+esc(noteLine(i))+'</div>';
+  if(S.ent&&S.ent.values)body='<div class="row"><div style="min-width:0">'+body+'</div>'+valSide(i)+'</div>';
+  return '<div class="card click" onclick="showNote(\''+i.id+'\')">'+body+'</div>'}
 function slotTap(id){
   var s=S.slots.find(function(x){return x.id===id}),o=ownedBy(s,S.items);
   if(o.length===1)return showNote(o[0].id);
@@ -571,10 +616,11 @@ async function saveNote(){
   try{for(var sd of ['front','back']){if(N.pending[sd]){$('nsave').textContent='Saving photos…';await putPhoto(itemId,sd,N.pending[sd]);nph++}else if(N.remove[sd]&&N.item)await dropPhoto(itemId,sd)}}
   catch(pe){e.textContent='Note saved, but a photo did not upload: '+(pe.message||pe);$('nsave').disabled=false;$('nsave').textContent='Save';N.item=N.item||{id:itemId};return}
   vlog(N.item?'note_edited':'note_added',{catalog_number:d.catalog_number,charter:d.charter_number,star:d.is_star,grader:d.grader,grade:d.grade,from_slot:!!N.slot,photos:nph,crop:N.crop||null},S.col&&S.col.set_id,colId);
-  closeModal();await reloadView();if(wasNew&&!fromSlot)landed(itemId);
+  if(S.ent.values){$('nsave').textContent='Getting value…';await askValue(itemId)}
+  closeModal();await reloadView();if(wasNew&&!fromSlot)landed(itemId);else if(S.slow[itemId])modal('<h2>Note saved</h2><p class="m">'+SLOW_MSG+'</p><div class="acts"><button class="btn sec" onclick="closeModal()">Close</button></div>');
 }
 function landed(itemId){var i=S.all.find(function(x){return x.id===itemId});if(!i)return;var ids=(S.fitBy[itemId]||[]).filter(setById),mine=ids.filter(isStarted),oth=ids.filter(function(id){return !isStarted(id)});
-  modal('<h2>Note saved</h2>'+(mine.length?'<p class="m">It filled a slot in '+mine.length+' of your sets:</p>'+mine.map(function(id){return fitRow(id,false)}).join(''):'')+
+  modal('<h2>Note saved</h2>'+(S.slow[itemId]?'<p class="m">'+SLOW_MSG+'</p>':hasVal(i)?'<p>Estimated value <b style="color:var(--gold)">'+usd(S.val[i.id].mid)+'</b></p>':'')+(mine.length?'<p class="m">It filled a slot in '+mine.length+' of your sets:</p>'+mine.map(function(id){return fitRow(id,false)}).join(''):'')+
    (oth.length?'<p class="m" style="margin-top:12px">'+(mine.length?'It also fits ':'It fits ')+oth.length+' set'+(oth.length===1?'':'s')+' you have not started:</p>'+oth.map(function(id){return fitRow(id,true)}).join(''):'')+
    (!ids.length?'<p class="m">'+(i.catalog_row_id==null?'It is in All my notes. Pick a catalog match on the note to place it in sets.':'It is in All my notes. No registry set takes this note yet.')+'</p>':'')+
    '<div class="acts"><button class="btn" onclick="closeModal();addNote()">+ Add another</button><button class="btn sec" onclick="closeModal()">Close</button></div>');
@@ -584,8 +630,8 @@ function showNote(id){
   var rows=[['Catalog number',i.catalog_number],['Charter',i.charter_number],['Star',i.is_star?'Yes':'No'],['Serial',i.serial],['Grading company',i.grader],['Grade',i.grade?i.grade+(i.grade_estimated?' (estimated from photo)':''):i.grade],['Cert number',i.cert_number],
     ['Price paid',i.price_paid!=null?'$'+Number(i.price_paid).toLocaleString(undefined,{minimumFractionDigits:2}):''],['Date bought',i.date_bought],['Private notes',i.private_notes]].filter(function(r){return r[1]});
   var pp=S.ph[i.id]||{},imgs=['front','back'].filter(function(sd){return pp[sd]&&pp[sd].url}).map(function(sd){return '<a href="'+pp[sd].url+'" target="_blank"><img src="'+pp[sd].url+'" alt="'+sd+'"></a>'}).join('');
-  modal((imgs?'<div class="nphotos">'+imgs+'</div>':'')+'<h2>'+esc(noteTitle(i))+'</h2><div class="kv">'+rows.map(function(r){return '<b>'+r[0]+'</b><span>'+esc(r[1])+'</span>'}).join('')+'</div>'+
-   '<div class="err" id="derr"></div><div class="acts"><button class="btn" onclick="closeModal();addNote(null,\''+i.id+'\')">Edit</button><button class="btn sec" onclick="closeModal()">Close</button><button class="btn red" id="deln" onclick="delNote(\''+i.id+'\')">Delete</button></div>');
+  modal((imgs?'<div class="nphotos">'+imgs+'</div>':'')+'<h2>'+esc(noteTitle(i))+'</h2>'+valBox(i)+'<div class="kv">'+rows.map(function(r){return '<b>'+r[0]+'</b><span>'+esc(r[1])+'</span>'}).join('')+'</div>'+
+   '<div class="err" id="derr"></div><div class="acts">'+compsLink(i)+'<button class="btn" onclick="closeModal();addNote(null,\''+i.id+'\')">Edit</button><button class="btn sec" onclick="closeModal()">Close</button><button class="btn red" id="deln" onclick="delNote(\''+i.id+'\')">Delete</button></div>');
 }
 async function delNote(id){var b=$('deln');if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Tap again to delete';return}
   var gone=S.items.find(function(x){return x.id===id})||{};var gp=S.ph[id]||{},paths=['front','back'].filter(function(sd){return gp[sd]}).map(function(sd){return gp[sd].path});if(paths.length)await sb.storage.from('vault-photos').remove(paths);var r=await sb.from('vault_items').delete().eq('id',id);if(r.error){$('derr').textContent=r.error.message;return}vlog('note_deleted',{catalog_number:gone.catalog_number||null},S.col&&S.col.set_id,gone.collection_id||null);closeModal();await reloadView()}
