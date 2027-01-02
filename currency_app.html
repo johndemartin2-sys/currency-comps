@@ -1128,8 +1128,13 @@ async function applyFilters(q) {
     }
   }
 
+  // A photo search shows only what the photo showed: that exact series, and star or plain.
+  // Changing the Friedberg, charter, year, denomination or Star box goes back to the wide typed search.
+  const photo = window.__ccPhotoExact && window.__ccPhotoExact.sig === ccPhotoSig() ? window.__ccPhotoExact : null;
+
   const yr = v("fYear");
-  if (yr) {
+  if (yr && photo) { q = q.eq("display_year", yr.toUpperCase().replace(/[\s-]/g, "")); }
+  else if (yr) {
     const _yM = yr.toUpperCase().match(/^(\d{4})[\s-]*([A-Z][A-Z0-9]*)?$/);
     const _yAll = document.getElementById("frModeAll") ? document.getElementById("frModeAll").checked : true;
     if (_yM && _yM[2]) { q = q.or("display_year.ilike." + _yM[1] + _yM[2] + "%,display_year.ilike." + _yM[1] + "-" + _yM[2] + "%"); }
@@ -1171,6 +1176,8 @@ async function applyFilters(q) {
 
   if (document.getElementById("fStar").checked || frStarSuffix)
     q = q.eq("is_star_note", true);
+  else if (photo && photo.plain)
+    q = q.not("is_star_note", "is", true);
 
   if (activeSeries) q = q.eq("series_canonical", activeSeries);
 
@@ -1773,6 +1780,7 @@ function clearFilters() {
   document.getElementById("estN").textContent = "—";
   { const _eb = document.getElementById("estBasis"); if (_eb) _eb.textContent = ""; }
   window.__ccPhotoGrade = null;
+  window.__ccPhotoExact = null;
   document.getElementById("matchCount").textContent = "—";
   ccLoadCensus();
 }
@@ -3445,10 +3453,11 @@ async function readParts(file,side){var img=await loadImg(file),b=noteBox(img)||
     btns.forEach(function(b){b.onclick=async function(){var e=el('fFr');if(!e||busy)return;busy=true;e.value=b.getAttribute('data-fr');
       btns.forEach(function(x){x.className='btn '+(x===b?'btn-go':'btn-ghost')});
       if(window.__ccPhotoGrade)window.__ccPhotoGrade.sig=ccPhotoSig();
+      if(window.__ccPhotoExact)window.__ccPhotoExact.sig=ccPhotoSig();
       try{window.__ccVia='photo';if(typeof doSearch==='function')await doSearch()}finally{window.__ccVia='';busy=false}}})}
   async function go(back){if(busy)return;var btn=el('ccCam'),box=el('ccCamBox');if(back&&!front)return;
     var f=await camPick();if(!f)return;busy=true;if(!back)front=f;shots=back?{front:front,back:f}:{front:f};lastRead=null;btn.disabled=true;btn.textContent=back?'Reading both sides…':'Reading the photo…';
-    try{var j=await read(front,back?f:null),d=j.id||{};lastRead=d;if(!d.friedberg&&!d.charter&&!d.series&&!d.denomination&&!(j.matches||[]).length)throw new Error('Could not tell what this note is. Try again with the note filling the frame on a plain surface.');fill(j);{var pgr=typeof ccParsePhotoGrade!=='function'?null:(d.grader&&d.grade)?ccParseHolderGrade(d.grader,d.grade):d.grader?null:ccParsePhotoGrade(d.raw_grade_estimate);if(pgr)pgr.sig=ccPhotoSig();window.__ccPhotoGrade=pgr}show(j,!!back);if(typeof setView==='function'){window.__ccViewOnly=true;try{setView('sold')}finally{window.__ccViewOnly=false}}window.__ccVia='photo';if(typeof doSearch==='function')await doSearch();window.__ccVia=''}
+    try{var j=await read(front,back?f:null),d=j.id||{};lastRead=d;if(!d.friedberg&&!d.charter&&!d.series&&!d.denomination&&!(j.matches||[]).length)throw new Error('Could not tell what this note is. Try again with the note filling the frame on a plain surface.');fill(j);{var pgr=typeof ccParsePhotoGrade!=='function'?null:(d.grader&&d.grade)?ccParseHolderGrade(d.grader,d.grade):d.grader?null:ccParsePhotoGrade(d.raw_grade_estimate);if(pgr)pgr.sig=ccPhotoSig();window.__ccPhotoGrade=pgr;window.__ccPhotoExact={sig:ccPhotoSig(),plain:d.star===false}}show(j,!!back);if(typeof setView==='function'){window.__ccViewOnly=true;try{setView('sold')}finally{window.__ccViewOnly=false}}window.__ccVia='photo';if(typeof doSearch==='function')await doSearch();window.__ccVia=''}
     catch(e){box.style.display='';box.innerHTML='<div style="color:#e98">'+esc(e.message||'Could not read the photo.')+'</div>';if(!/today's|sign in|not on for|not set up|too large/i.test(e.message||''))issueUI(box)}
     busy=false;btn.disabled=false;btn.textContent='📷 Photo search (Beta)'}
   var tries=0,shown=false;
