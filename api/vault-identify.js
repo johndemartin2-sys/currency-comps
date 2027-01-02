@@ -65,6 +65,16 @@ function frAgrees(r, id, onHolder) {
   return !(a && b && a !== b);
 }
 
+// The catalog files fractionals by issue ("First Issue"), while a photo read says
+// "First Issue (Postage Currency), Washington". Only the issue is used to match.
+function fractionalIssue(series) {
+  const s = String(series || "").toLowerCase();
+  const names = ["First", "Second", "Third", "Fourth", "Fifth"];
+  const i = names.findIndex((n, k) => new RegExp("\\b(" + n.toLowerCase() + "|" + ["1st", "2nd", "3rd", "4th", "5th"][k] + ")\\s+issue\\b").test(s));
+  if (i >= 0) return names[i] + " Issue";
+  return /postage currency/.test(s) ? "First Issue" : null;
+}
+
 function json(res, code, body) { res.status(code).json(body); }
 
 // Which Federal Reserve district a catalog row is for: its district field, else the letter after the number.
@@ -196,7 +206,8 @@ module.exports = async (req, res) => {
     }
     if (!rows.length && id.denomination && id.series) {
       const { data } = await supabase.from("catalog_master").select(cols).neq("status", "invalid")
-        .eq("denomination", String(id.denomination).replace(/\s/g, "")).eq("series_designation", String(id.series).replace(/^series\s+/i, "").trim()).limit(200);
+        .eq("denomination", String(id.denomination).replace(/\s/g, ""))
+        .eq("series_designation", (fractional && fractionalIssue(id.series)) || String(id.series).replace(/^series\s+/i, "").trim()).limit(200);
       rows = data || [];
       const t = String(id.type || "").toLowerCase();
       const fam = /federal reserve bank/.test(t) ? /^federal reserve bank/i : /federal reserve/.test(t) ? /^(frn|federal reserve notes)/i

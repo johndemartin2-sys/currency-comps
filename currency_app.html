@@ -3434,7 +3434,18 @@ async function readParts(file,side){var img=await loadImg(file),b=noteBox(img)||
     box.style.display='';box.innerHTML='<div><b>'+esc(line(d))+'</b></div>'+beta+(d.confidence&&d.confidence!=='high'?'<div style="color:#9aa">Not fully sure: check the search boxes.</div>':'')+(!window.__ccTypeSet&&!d.friedberg&&!d.charter?'<div style="color:#e98"><b>Note type not clear from the photo.</b> Tap a note type above so results are not mixed.</div>':'')+(g?'<div>'+g+(window.__ccPhotoGrade?(window.__ccPhotoGrade.holder?' Results show every grade; the price range is for this grade.':' Results show every grade; the price range is for this grade range.'):' The search is not narrowed by grade.')+'</div>':'')+variety(j.variety)+
       (both?'':'<div style="margin-top:6px"><button id="ccCamBack" class="btn btn-ghost" type="button">📷 Add the back</button> <span style="color:#9aa">Optional: checks for a mule and gives a better grade estimate.</span></div>')+
       (j.left!=null?'<div style="color:#778;margin-top:4px">'+esc(j.left)+' photo searches left today.</div>':'');
-    var bb=el('ccCamBack');if(bb)bb.onclick=function(){go(true)};issueUI(box)}
+    var bb=el('ccCamBack');if(bb)bb.onclick=function(){go(true)};pickUI(j,box);issueUI(box)}
+  /* A fractional read often fits several Friedberg numbers: list them to tap. */
+  function pickUI(j,box){var d=j.id||{};if(!/fraction|postage currency/i.test((d.type||'')+' '+(d.series||'')))return;
+    var prim=(j.matches||[]).filter(function(m){return !m.variety});if(prim.length<2)return;
+    var w=document.createElement('div');w.style.marginTop='8px';
+    w.innerHTML='<div style="margin-bottom:4px">Which one is it? Tap the Friedberg number.</div>'+prim.map(function(m){return '<button type="button" class="btn btn-ghost" style="margin:0 6px 6px 0" data-fr="'+esc(m.fr_number)+'">Fr. '+esc(m.fr_number)+'</button>'}).join('');
+    box.insertBefore(w,box.children[1]||null);
+    var btns=[].slice.call(w.querySelectorAll('button'));
+    btns.forEach(function(b){b.onclick=async function(){var e=el('fFr');if(!e||busy)return;busy=true;e.value=b.getAttribute('data-fr');
+      btns.forEach(function(x){x.className='btn '+(x===b?'btn-go':'btn-ghost')});
+      if(window.__ccPhotoGrade)window.__ccPhotoGrade.sig=ccPhotoSig();
+      try{window.__ccVia='photo';if(typeof doSearch==='function')await doSearch()}finally{window.__ccVia='';busy=false}}})}
   async function go(back){if(busy)return;var btn=el('ccCam'),box=el('ccCamBox');if(back&&!front)return;
     var f=await camPick();if(!f)return;busy=true;if(!back)front=f;shots=back?{front:front,back:f}:{front:f};lastRead=null;btn.disabled=true;btn.textContent=back?'Reading both sides…':'Reading the photo…';
     try{var j=await read(front,back?f:null),d=j.id||{};lastRead=d;if(!d.friedberg&&!d.charter&&!d.series&&!d.denomination&&!(j.matches||[]).length)throw new Error('Could not tell what this note is. Try again with the note filling the frame on a plain surface.');fill(j);{var pgr=typeof ccParsePhotoGrade!=='function'?null:(d.grader&&d.grade)?ccParseHolderGrade(d.grader,d.grade):d.grader?null:ccParsePhotoGrade(d.raw_grade_estimate);if(pgr)pgr.sig=ccPhotoSig();window.__ccPhotoGrade=pgr}show(j,!!back);if(typeof setView==='function'){window.__ccViewOnly=true;try{setView('sold')}finally{window.__ccViewOnly=false}}window.__ccVia='photo';if(typeof doSearch==='function')await doSearch();window.__ccVia=''}
